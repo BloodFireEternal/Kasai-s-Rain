@@ -26,15 +26,51 @@ namespace SkillPack
             ContentAddition.AddBuffDef(OverclockBuff);
 
             // Drone stat changes need R2API_RecalculateStats; skip them (with a warning) if it is not installed.
-            if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("com.bepis.r2api.recalculatestats"))
+            if (HasType("R2API.RecalculateStatsAPI"))
                 StatHooks.Register();
             else
                 Logger.LogWarning("R2API_RecalculateStats not installed: drone damage/attack speed changes and Overclock are disabled.");
 
-            DroneSkill.Register();
-            CargoLiftSkill.Register();
-            SowReapSkill.Register();
-            ElectricAndVoidSkills.Register();
+            // Each group is isolated so one failure cannot stop the rest from registering.
+            Safe("Drone", DroneSkill.Register);
+            Safe("CargoLift", CargoLiftSkill.Register);
+            Safe("SowReap", SowReapSkill.Register);
+            Safe("Electric/Void/Huntress/Artificer/Captain", ElectricAndVoidSkills.Register);
+        }
+
+        public static BepInEx.Logging.ManualLogSource Log => Instance.Logger;
+        public static Plugin Instance;
+        void OnEnable() { Instance = this; }
+
+        static void Safe(string what, System.Action a)
+        {
+            try { a(); } catch (System.Exception e) { Instance.Logger.LogError("Failed to register " + what + ": " + e); }
+        }
+
+        static bool HasType(string fullName)
+        {
+            foreach (var asm in System.AppDomain.CurrentDomain.GetAssemblies())
+                if (asm.GetType(fullName, false) != null) return true;
+            return false;
+        }
+
+        static readonly Dictionary<string, string> BodyAddress = new Dictionary<string, string>
+        {
+            ["EngiBody"] = "RoR2/Base/Engi/EngiBody.prefab", ["LoaderBody"] = "RoR2/Base/Loader/LoaderBody.prefab",
+            ["TreebotBody"] = "RoR2/Base/Treebot/TreebotBody.prefab", ["ToolbotBody"] = "RoR2/Base/Toolbot/ToolbotBody.prefab",
+            ["MageBody"] = "RoR2/Base/Mage/MageBody.prefab", ["HuntressBody"] = "RoR2/Base/Huntress/HuntressBody.prefab",
+            ["CaptainBody"] = "RoR2/Base/Captain/CaptainBody.prefab",
+            ["VoidSurvivorBody"] = "RoR2/DLC1/VoidSurvivor/VoidSurvivorBody.prefab",
+        };
+
+        public static GameObject LoadBody(string bodyPath)
+        {
+            string name = bodyPath.Substring(bodyPath.LastIndexOf('/') + 1);
+            GameObject g = null;
+            if (BodyAddress.TryGetValue(name, out var addr))
+                try { g = UnityEngine.AddressableAssets.Addressables.LoadAssetAsync<GameObject>(addr).WaitForCompletion(); } catch { }
+            if (!g) try { g = LegacyResourcesAPI.Load<GameObject>(bodyPath); } catch { }
+            return g;
         }
 
         // Shared helper: build a SkillDef, register it, and add it as a variant to a body's slot family.
@@ -64,7 +100,8 @@ namespace SkillPack
 
         public static void AddVariant(string bodyPath, System.Func<SkillLocator, GenericSkill> slot, SkillDef def)
         {
-            var body = LegacyResourcesAPI.Load<GameObject>(bodyPath);
+            var body = LoadBody(bodyPath);
+            if (!body) { Log.LogError("Body not found, skill not added: " + bodyPath); return; }
             var family = slot(body.GetComponent<SkillLocator>()).skillFamily;
             var list = new List<SkillFamily.Variant>(family.variants)
             {

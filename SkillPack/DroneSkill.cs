@@ -56,7 +56,7 @@ namespace SkillPack
             if (!droneCard) droneCard = LegacyResourcesAPI.Load<SpawnCard>("SpawnCards/CharacterSpawnCards/cscDrone1");
             var req = new DirectorSpawnRequest(droneCard,
                 new DirectorPlacementRule { placementMode = DirectorPlacementRule.PlacementMode.Approximate,
-                                            minDistance = 2f, maxDistance = 6f, spawnOnTarget = characterBody.transform },
+                                            minDistance = 2f, maxDistance = 6f, spawnOnTarget = transform },
                 RoR2Application.rng)
             { summonerBodyObject = gameObject, teamIndexOverride = characterBody.teamComponent.teamIndex };
             req.onSpawnedServer = result =>
