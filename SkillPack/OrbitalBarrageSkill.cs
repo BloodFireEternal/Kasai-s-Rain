@@ -2,6 +2,7 @@
 // ASSUMPTION: Orbital Barrage is a Captain utility. Change BarrageBody / the slot to move it.
 using EntityStates;
 using RoR2;
+using RoR2.Projectile;
 using UnityEngine;
 using UnityEngine.Networking;
 
