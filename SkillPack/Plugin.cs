@@ -10,6 +10,7 @@ using System.Collections.Generic;
 
 namespace SkillPack
 {
+    [BepInDependency("com.bepis.r2api.recalculatestats", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.1.0")]
     [BepInDependency(R2API.R2API.PluginGUID)]
     public class Plugin : BaseUnityPlugin
@@ -24,18 +25,11 @@ namespace SkillPack
             OverclockBuff.buffColor = new Color(1f, 0.7f, 0.2f);
             ContentAddition.AddBuffDef(OverclockBuff);
 
-            // Drones: half damage, half attack speed; Overclock doubles both back up (net 1x -> 2x of the weak base).
-            RecalculateStatsAPI.GetStatCoefficients += (body, args) =>
-            {
-                if (!body.GetComponent<EngiSkillDrone>()) return;
-                args.damageMultAdd -= 0.5f;                  // 50% damage
-                args.attackSpeedMultAdd -= 0.5f;             // 50% attack speed
-                if (body.HasBuff(OverclockBuff))
-                {
-                    args.damageMultAdd += 1.0f;              // x2 relative to the weakened base
-                    args.attackSpeedMultAdd += 1.0f;
-                }
-            };
+            // Drone stat changes need R2API_RecalculateStats; skip them (with a warning) if it is not installed.
+            if (BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("com.bepis.r2api.recalculatestats"))
+                StatHooks.Register();
+            else
+                Logger.LogWarning("R2API_RecalculateStats not installed: drone damage/attack speed changes and Overclock are disabled.");
 
             DroneSkill.Register();
             CargoLiftSkill.Register();
@@ -78,6 +72,28 @@ namespace SkillPack
                                           viewableNode = new ViewablesCatalog.Node(def.skillNameToken, false, null) }
             };
             family.variants = list.ToArray();
+        }
+    }
+
+    static class StatHooks
+    {
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public static void Register()
+        {
+            var OverclockBuff = Plugin.OverclockBuff;
+            // Drones: half damage, half attack speed; Overclock doubles both back up (net 1x -> 2x of the weak base).
+            RecalculateStatsAPI.GetStatCoefficients += (body, args) =>
+            {
+                if (!body.GetComponent<EngiSkillDrone>()) return;
+                args.damageMultAdd -= 0.5f;                  // 50% damage
+                args.attackSpeedMultAdd -= 0.5f;             // 50% attack speed
+                if (body.HasBuff(OverclockBuff))
+                {
+                    args.damageMultAdd += 1.0f;              // x2 relative to the weakened base
+                    args.attackSpeedMultAdd += 1.0f;
+                }
+            };
+
         }
     }
 }
