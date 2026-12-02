@@ -1,0 +1,292 @@
+using EntityStates;
+using R2API;
+using RoR2;
+using RoR2.Projectile;
+using RoR2.Skills;
+using UnityEngine;
+using UnityEngine.Networking;
+using R2API.Networking.Interfaces;
+
+namespace SkillPack
+{
+    // Artificer: Xi Bolt (primary alt) and Xi Beam (special alt). Both are built from base-game assets:
+    // her lightning bolt projectile, tracer, muzzle effects, animations and existing skill icons.
+    // Numbers are placeholders (no specifics were given yet).
+    public static class XiSkills
+    {
+        public static SkillDef Bolt, Beam, Barrier;
+        public static GameObject BarrierPrefab;
+        public const float BarrierDuration = 3f, BarrierCooldown = 10f;
+        public static GameObject BoltProjectile;
+        public static BuffDef ArmorBuff;
+
+        public const float ArmorPerStack = 5f, ArmorDuration = 10f;   // each bolt hit: +5 armor for 10s, stacking
+        public const float BeamArmorPerSecond = 10f;                  // extending the beam spends 10 armor/s (one stack per 0.5s)
+
+        public const float BoltDamage = 2.2f, BoltInterval = 0.35f, BoltSpeed = 120f;
+        public const float BeamTickDamage = 1.5f, BeamTick = 0.1f, BeamBaseTime = 4f, BeamRange = 45f, BeamCooldown = 10f;
+
+        public static void Register()
+        {
+            var mage = Plugin.LoadBody("Prefabs/CharacterBodies/MageBody");
+            if (!mage) { Plugin.Log.LogError("MageBody not found, Xi skills not added."); return; }
+            var loc = mage.GetComponent<SkillLocator>();
+
+            Bolt = Plugin.MakeSkill("MageXiBolt", typeof(XiBoltState), "Weapon", 0f, "Xi Bolt",
+                "Fire a fast lightning bolt for <style=cIsDamage>220% damage</style>. Hitting a target gives <style=cIsUtility>+5 armor for 10s</style> (stacks).");
+            Bolt.mustKeyPress = false;
+            Bolt.isCombatSkill = true;
+            Bolt.icon = FindIcon(loc.primary, 1, "lightning");   // her Lightning Bolt icon (recolored to Xi later)
+            Plugin.AddVariant(mage, loc.primary, Bolt);
+
+            Beam = Plugin.MakeSkill("MageXiBeam", typeof(XiBeamState), "Weapon", BeamCooldown, "Xi Beam",
+                "Hold to channel a beam for 4s, hitting for <style=cIsDamage>150% damage</style> every 0.1s. Keep holding to continue, spending <style=cIsUtility>10 armor per second</style>.");
+            Beam.isCombatSkill = true;
+            Beam.beginSkillCooldownOnSkillEnd = true;   // the cooldown starts when the channel ends
+            Beam.icon = FindIcon(loc.special, 1, "flyup", "fly", "surge", "launch", "nova");   // her Ion Surge icon (recolored to Xi later)
+            Plugin.AddVariant(mage, loc.special, Beam);
+
+            Barrier = Plugin.MakeSkill("MageXiBarrier", typeof(XiBarrierState), "Weapon", BarrierCooldown, "Xi Barrier",
+                "Create a large barrier around you that <style=cIsUtility>blocks enemy projectiles</style> for 3s and moves with you.");
+            Barrier.icon = ShieldIcon();   // reuse the Engineer's bubble shield icon
+            Plugin.AddVariant(mage, loc.utility, Barrier);
+
+            BuildBarrier();
+            BuildBolt();
+            BuildArmorBuff();
+            XiColor.Apply();   // recolor icons and the shield to the Xi Construct's colors once the game has loaded
+            R2API.Networking.NetworkingAPI.RegisterMessageType<XiDrainMessage>();
+        }
+
+        static void BuildArmorBuff()
+        {
+            ArmorBuff = ScriptableObject.CreateInstance<BuffDef>();
+            ArmorBuff.name = "SkillPackXiArmor";
+            ArmorBuff.canStack = true;
+            ArmorBuff.buffColor = new Color(0.55f, 0.75f, 1f);
+            ArmorBuff.iconSprite = RoR2Content.Buffs.ArmorBoost ? RoR2Content.Buffs.ArmorBoost.iconSprite : null;   // reuse the stock armor buff icon
+            ContentAddition.AddBuffDef(ArmorBuff);
+
+            R2API.RecalculateStatsAPI.GetStatCoefficients += (body, args) =>
+            {
+                int stacks = body.GetBuffCount(ArmorBuff);
+                if (stacks > 0) args.armorAdd += ArmorPerStack * stacks;
+            };
+
+            // A Xi Bolt hit on a target grants the shooter a stack.
+            GlobalEventManager.onServerDamageDealt += report =>
+            {
+                var inflictor = report.damageInfo != null ? report.damageInfo.inflictor : null;
+                if (!inflictor || !inflictor.GetComponent<XiBoltMarker>()) return;
+                if (report.attackerBody) report.attackerBody.AddTimedBuff(ArmorBuff, ArmorDuration);
+            };
+        }
+
+        static Sprite ShieldIcon()
+        {
+            var engi = Plugin.LoadBody("Prefabs/CharacterBodies/EngiBody");
+            var sl = engi ? engi.GetComponent<SkillLocator>() : null;
+            return sl ? FindIcon(sl.utility, 0, "shield") : null;
+        }
+
+        // Clone of the Engineer's bubble shield. Its own timing states are replaced so it lasts 3s and
+        // follows the Artificer (attached to her body) instead of staying where it was dropped.
+        static void BuildBarrier()
+        {
+            GameObject src = null;
+            try { src = UnityEngine.AddressableAssets.Addressables.LoadAssetAsync<GameObject>("RoR2/Base/Engi/EngiBubbleShield.prefab").WaitForCompletion(); } catch { }
+            if (!src) try { src = LegacyResourcesAPI.Load<GameObject>("Prefabs/NetworkedObjects/EngiBubbleShield"); } catch { }
+            if (!src) { Plugin.Log.LogError("Engineer bubble shield prefab not found, Xi Barrier has no barrier."); return; }
+
+            BarrierPrefab = PrefabAPI.InstantiateClone(src, "XiBarrier", true);
+            foreach (var esm in BarrierPrefab.GetComponents<EntityStateMachine>())
+            {
+                esm.initialStateType = new SerializableEntityStateType(typeof(XiBarrierMainState));
+                esm.mainStateType = new SerializableEntityStateType(typeof(XiBarrierMainState));
+            }
+            if (!BarrierPrefab.GetComponent<NetworkedBodyAttachment>()) BarrierPrefab.AddComponent<NetworkedBodyAttachment>();
+            ContentAddition.AddEntityState(typeof(XiBarrierMainState), out _);
+        }
+
+        // Reuse an existing skill's icon: the first variant whose name contains any hint; if none matches, the variant at fallbackIndex.
+        static Sprite FindIcon(GenericSkill slot, int fallbackIndex, params string[] hints)
+        {
+            var variants = slot.skillFamily.variants;
+            foreach (var v in variants)
+            {
+                if (!v.skillDef) continue;
+                string n = v.skillDef.skillName.ToLower();
+                foreach (var h in hints) if (n.Contains(h)) return v.skillDef.icon;
+            }
+            int i = Mathf.Clamp(fallbackIndex, 0, variants.Length - 1);
+            return variants.Length > 0 && variants[i].skillDef ? variants[i].skillDef.icon : null;
+        }
+
+        static void BuildBolt()
+        {
+            GameObject src = null;
+            try { src = UnityEngine.AddressableAssets.Addressables.LoadAssetAsync<GameObject>("RoR2/Base/Mage/MageLightningboltBasic.prefab").WaitForCompletion(); } catch { }
+            if (!src) try { src = LegacyResourcesAPI.Load<GameObject>("Prefabs/Projectiles/MageLightningboltBasic"); } catch { }
+            if (!src) { Plugin.Log.LogError("Artificer lightning bolt projectile not found, Xi Bolt has no projectile."); return; }
+
+            BoltProjectile = PrefabAPI.InstantiateClone(src, "XiBolt", true);
+            var simple = BoltProjectile.GetComponent<ProjectileSimple>();
+            if (simple) simple.desiredForwardSpeed = BoltSpeed;   // faster than the stock bolt
+            BoltProjectile.AddComponent<XiBoltMarker>();   // lets the hit event recognise Xi Bolt hits
+            ContentAddition.AddProjectile(BoltProjectile);
+        }
+    }
+
+    public class XiBoltMarker : MonoBehaviour { }
+
+    // Same cast animation and muzzle flash as the Artificer's own bolt.
+    public class XiBoltState : BaseState
+    {
+        float duration;
+
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            duration = XiSkills.BoltInterval / attackSpeedStat;
+            StartAimMode(2f, false);
+            PlayAnimation("Gesture, Additive", "FireGauntlet", "FireGauntlet.playbackRate", duration);
+            var flash = LegacyResourcesAPI.Load<GameObject>("Prefabs/Effects/MuzzleFlashes/MuzzleflashMageLightning");
+            if (flash) EffectManager.SimpleMuzzleFlash(flash, gameObject, "MuzzleLeft", false);
+            if (isAuthority && XiSkills.BoltProjectile)
+            {
+                Ray aim = GetAimRay();
+                ProjectileManager.instance.FireProjectile(XiSkills.BoltProjectile, aim.origin,
+                    Util.QuaternionSafeLookRotation(aim.direction), gameObject,
+                    damageStat * XiSkills.BoltDamage, 0f, RollCrit());
+            }
+        }
+
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (fixedAge >= duration && isAuthority) outer.SetNextStateToMain();
+        }
+
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+
+    // Channeled beam: hold the button, a hitscan beam ticks every 0.1s. Uses her lightning tracer and the
+    // flamethrower channel animation.
+    public class XiBeamState : BaseState
+    {
+        float tickTimer, drainTimer;
+        GameObject tracer;
+
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            tracer = LegacyResourcesAPI.Load<GameObject>("Prefabs/Effects/Tracers/TracerMageLightningLaser");
+            PlayAnimation("Gesture, Override", "Flamethrower", "Flamethrower.playbackRate", XiSkills.BeamBaseTime);
+        }
+
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            StartAimMode(0.5f, false);
+
+            tickTimer -= Time.fixedDeltaTime;
+            if (tickTimer <= 0f && isAuthority)
+            {
+                tickTimer += XiSkills.BeamTick / attackSpeedStat;
+                Ray aim = GetAimRay();
+                new BulletAttack
+                {
+                    owner = gameObject, weapon = gameObject,
+                    origin = aim.origin, aimVector = aim.direction,
+                    minSpread = 0f, maxSpread = 0f,
+                    damage = damageStat * XiSkills.BeamTickDamage,
+                    force = 0f, procCoefficient = 0.3f,
+                    isCrit = RollCrit(),
+                    maxDistance = XiSkills.BeamRange,
+                    radius = 0.4f, smartCollision = true,
+                    muzzleName = "MuzzleRight",
+                    tracerEffectPrefab = tracer,
+                    damageType = DamageType.Generic
+                }.Fire();
+            }
+
+            if (!isAuthority) return;
+            if (!inputBank.skill4.down) { outer.SetNextStateToMain(); return; }
+
+            // After the base 4s, holding on spends 10 armor per second (one 5-armor stack every 0.5s).
+            if (fixedAge >= XiSkills.BeamBaseTime)
+            {
+                drainTimer -= Time.fixedDeltaTime;
+                if (drainTimer <= 0f)
+                {
+                    drainTimer += XiSkills.ArmorPerStack / XiSkills.BeamArmorPerSecond;
+                    if (characterBody.GetBuffCount(XiSkills.ArmorBuff) <= 0) { outer.SetNextStateToMain(); return; }
+                    // Buffs are server-owned; ask the server to remove the oldest stack.
+                    if (NetworkServer.active) characterBody.RemoveOldestTimedBuff(XiSkills.ArmorBuff);
+                    else new XiDrainMessage(gameObject).Send(R2API.Networking.NetworkDestination.Server);
+                }
+            }
+        }
+
+        public override void OnExit()
+        {
+            PlayCrossfade("Gesture, Override", "BufferEmpty", 0.2f);
+            base.OnExit();
+        }
+
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
+    }
+
+    // Client to server: spend one armor stack for the beam extension.
+    public class XiDrainMessage : INetMessage
+    {
+        NetworkInstanceId netId;
+        public XiDrainMessage() { }
+        public XiDrainMessage(GameObject body) { netId = body.GetComponent<NetworkIdentity>().netId; }
+        public void Serialize(NetworkWriter w) { w.Write(netId); }
+        public void Deserialize(NetworkReader r) { netId = r.ReadNetworkId(); }
+        public void OnReceived()
+        {
+            if (!NetworkServer.active) return;
+            var obj = Util.FindNetworkObject(netId);
+            var body = obj ? obj.GetComponent<CharacterBody>() : null;
+            if (body) body.RemoveOldestTimedBuff(XiSkills.ArmorBuff);
+        }
+    }
+
+    // Server spawns the shield attached to the Artificer's body, on the Artificer's team.
+    public class XiBarrierState : BaseState
+    {
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            PlayAnimation("Gesture, Additive", "FireGauntlet", "FireGauntlet.playbackRate", 0.4f);
+            if (NetworkServer.active && XiSkills.BarrierPrefab)
+            {
+                var go = Object.Instantiate(XiSkills.BarrierPrefab, characterBody.corePosition, Quaternion.identity);
+                var tf = go.GetComponent<TeamFilter>();
+                if (tf) tf.teamIndex = characterBody.teamComponent.teamIndex;
+                go.GetComponent<NetworkedBodyAttachment>().AttachToGameObjectAndSpawn(characterBody.gameObject);
+            }
+            outer.SetNextStateToMain();
+        }
+
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Any;
+    }
+
+    // Replaces the Engineer shield's own states: projectile deletion on for 3s, then it is removed.
+    public class XiBarrierMainState : EntityState
+    {
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            foreach (var d in GetComponentsInChildren<ProjectileDeleter>(true)) d.enabled = true;
+        }
+
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (NetworkServer.active && fixedAge >= XiSkills.BarrierDuration) Destroy(gameObject);
+        }
+    }
+}

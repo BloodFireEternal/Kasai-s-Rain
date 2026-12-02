@@ -1,65 +1,44 @@
-# RoR2 Skill Pack: design
+# Swarm (Engineer, Special alt, replaces the turret)
 
-Assumption to confirm: "Sow" is for REX (seed + burrow fits the plant theme). Say so if it is meant for another survivor.
+- Three passive mini-turrets that **auto-spawn**. Each has its own **20s** respawn timer, which also runs from the start of a run (stage 1), so the first minis wait 20s.
+- Each mini: **half** a turret's HP, **20%** damage, **3x** attack speed, about 60% model size, uses the turret's attack.
+- Copied item effects are a third as effective: each hit's proc coefficient is divided by 3 (so with 3x attack speed, total proc rate matches one turret).
+- The skill button is only a **command**: it toggles all minis between Follow and Stationary. It never summons. Icon is reused from the Engineer's existing turret skill.
+- **Stationary:** each mini holds the position it had when you pressed.
+- **Follow:** triangle around the Engineer, rotating with his facing: one in front, one at each shoulder. Slots are claimed by the closest mini (ties: front, right, left). Existing claims are kept, so a respawn takes the leftover slot and nobody shuffles.
 
-## 1. Drone (Engineer, Special alt, replaces the sentry)
-- Spawns one drone that follows the Engineer and is always active. It is not placed and never goes idle.
-- Stats: 50% damage of the sentry, 2x the attack interval (half the attack speed).
-- Pressing the Special key again triggers Overclock: all of the Engineer's drones and turrets get 2x damage and 2x attack speed for 15s.
-- Cooldown is 30s from activation, so the boost is down for the last 15s.
-- If the drone dies, it respawns when the skill is next used (or after a short delay).
+Open assumptions: the turret's fire state scales with attack speed; the mini body is moved kinematically by the server and synced by the body's network transform.
 
-## 2. Cargo Lift (Loader, Special alt, replaces the pylon)
-- Throws the existing pylon model as a magnetic projectile. It floats in place where it lands.
-- It locks onto one large (Golem-class or bigger), non-stationary enemy in range, so no turrets or totems.
-- A lightning tether drags the target toward the device and deals damage on each tick.
-- It ends when the duration expires, the target dies, or the device is destroyed.
-- Suggested numbers: 8s duration, 0.25s ticks at 60% damage per tick, pull force scaled to target mass, 18s cooldown.
+# Sever (Huntress, Secondary alt)
+- Throws a giant glaive (3x scale) up to 35m at 40 m/s. It brakes at a constant `a = v^2 / (2D)` to stop exactly at max range, then accelerates back toward the Huntress and is caught within 2.5m.
+- If a wall is within its stopping distance, it recalculates the braking so it stops just short of the wall, then returns (no snapping). 6s lifetime safety.
+- Spins and hits everything it passes through every 0.2s for 120% damage. 6s cooldown from the throw.
+- Everything is reused from the base game: a scaled clone of the Laser Glaive projectile and ghost, her ThrowGlaive animation and sound, and the Laser Glaive icon.
 
-## 3. Sow / Reap (REX, Utility alt)
-One skill in two halves. After planting, the utility slot swaps to the second half until it is used.
-- **Sow** (press 1): plants a seed at your feet. The icon and name then change to Reap.
-- **Reap** (press 2): the burrow half. It deals AoE damage where you are, then returns you to the seed and deals AoE damage there too.
-- Sow does not start the cooldown. It starts when Reap ends, and the slot goes back to Sow.
-- The seed expires after 10s if unused.
-- Suggested numbers: 350% damage AoE at each end, radius 10m, 8s cooldown.
+# Mining Pod (Captain, Beacon option)
+- A beacon alongside Healing / Shocking / Equipment / Hacking, added to both beacon slots. Reuses the Hacking Beacon's pod and drop; once landed it digs instead of hacking. Uses an existing beacon icon.
+- Digs 2 chests one after the other (random from the normal chest set), at **normal price** (so a Hacking Beacon next to it can open them free: the dig-and-hack combo; two pods is the risky dig-and-dig).
+- Dig time scales with the chest's base cost, like the Hacking Beacon (whose hacking speed scales with the interactable's base gold cost): 10s for a small chest (placeholder base), longer for pricier ones.
+- The pod has the Hacking Beacon's own range. Chests are dug up anywhere inside it, and enemies inside it slow the dig: speed = 1 / (1 + 0.15 x enemies inside the pod range), elites and bosses count 2, minimum 15%.
+- 60s cooldown. The pod is spent after the second chest.
 
-All numbers above are my suggestions, so tune them as you like.
+Known gaps: the pod is not attackable (by design, like the Hacking Beacon), the range is read from the game (10m, the beacon radius per the RoR2 wiki, if not found), there is no dig visual or progress readout yet, and the hack-time match is a placeholder.
 
-## 4. Expunge (Void Fiend, replaces the Corrupted form)
-- Takes the place of the Corrupt/transform special.
-- Detonates a void explosion around you, like the Void Reaver's, but with normal damage and no instant-kill (it avoids the VoidDeath damage type).
-- Suggested numbers: 800% damage, 18m radius, 12s cooldown.
+# Xi Bolt (Artificer, Primary alt) and Xi Beam (Artificer, Special alt)
+Both reuse base-game assets: her lightning bolt projectile (cloned and sped up), muzzle flash, lightning tracer, cast and flamethrower animations, and existing skill icons. Numbers are placeholders, since no specifics were given.
+- **Xi Bolt:** a fast lightning bolt, 220% damage, fires about every 0.35s, projectile speed 120. Each hit on a target gives the Artificer **+5 armor for 10s** (stacking; each stack has its own 10s timer).
+- **Xi Beam:** hold to channel a hitscan beam, 150% damage every 0.1s, 45m range, 10s cooldown that starts when the channel ends. The base channel is 4s; after that, **holding the button continues the beam, spending 10 armor per second** (one 5-armor stack every 0.5s). It ends when released or when no armor stacks remain.
 
-## 5. Bol-T (MUL-T, secondary)
-- Hold to charge a shock beam, release to fire at the target in front of you, mid range (35m).
-- Chains up to 5 targets per 20% charge: 5, 10, 15, 20, or 25 targets at full charge.
-- 300% damage per target, chain range 18m.
+# Xi Barrier (Artificer, Utility alt)
+- A large barrier that blocks enemy projectiles for **3s**, **10s cooldown**. Like the Engineer's bubble shield, except it **stays around the Artificer** (attached to her body) instead of being dropped.
+- Reuses the Engineer's bubble shield prefab and icon; its timing states are replaced so it lasts 3s. Size is the Engineer shield's.
 
-## 6. Magnitude (Artificer, special)
-- Hold to "pull the electricity apart". Releasing early cancels it.
-- After 3s of charge, a lightning bolt strikes a random enemy within 80m for 2500% damage in a 14m radius.
+# Xi colors
+The Xi Bolt, Xi Beam and Xi Barrier icons and the Xi Barrier shield are recolored to the Xi Construct's colors. The hue is read at startup from the Xi Construct's own brightest emissive material (body "MegaConstructBody"), and falls back to cyan if it cannot be found. Icons are recolored on copies (hue moved, brightness kept, greys left alone); the shield's materials and particles are copied before recoloring so the Engineer's shield is unchanged. The bolt and beam visuals and the armor buff icon are not recolored yet.
 
-## 7. Explosive Bolt (Huntress, secondary)
-- A bolt that explodes on impact: 450% damage, 9m radius, 3s cooldown per charge, 3 max charges.
-- Uses a cloned Artificer firebolt as a stand-in projectile.
+Icons: Xi Bolt reuses the Artificer's Lightning Bolt icon and Xi Beam reuses her Ion Surge icon, both recolored to the Xi color (Xi Barrier reuses the Engineer's shield icon, also recolored).
 
-## 8. Xi Bolt (Artificer, primary) and Xi Beam (Artificer, special)
-- Placeholder designs, since no details were given.
-- Xi Bolt: a fast energy bolt, 220% damage, fires about every 0.35s.
-- Xi Beam: hold to channel a beam, 150% damage every 0.1s for up to 4s, 45m range, 10s cooldown.
-
-## 9. Xi Barrier (Artificer, secondary)
-- Press to generate a temporary barrier (the game's decaying barrier health) equal to 40% of max health, 8s cooldown.
-- Numbers are placeholders, since only "activatable barrier generation" was specified.
-
-## 10. Mining Pod (Captain, special)
-- Assumed survivor and slot, since neither was given.
-- Drops a pod that can dig up one random chest per use, up to 2 uses per pod, then it is spent.
-- Chest pool: small chest, large chest, and the damage, healing and utility category chests.
-- 60s cooldown is a placeholder. Dug-up chests cost gold as written.
-
-## 11. Orbital Barrage (Captain, utility)
-- Assumed survivor and slot, since neither was given.
-- Like Huntress's Arrow Rain, but red-orange: mark an area (12m radius), and for 5s a constant barrage of bolts lands at random points inside it.
-- A bolt lands every 0.1s for 150% damage in a 3m radius, 20s cooldown. Numbers are placeholders.
+# Launch Pylon (Loader, Special alt)
+- A throwable jump pad. Uses the M551 Pylon's own model (cloned from its projectile) flipped upside down, plus its throw animation, throw sound and icon.
+- Thrown in an arc, it lands on the ground and stays for **20s**. Friendly bodies that step on it (within 3m) are blasted **straight up about 30m** with a lightning impact effect (the shock is visual only, no damage). A body cannot be re-launched for 1s.
+- 15s cooldown (placeholder). Launch height uses the game's gravity: v = sqrt(2 g h).

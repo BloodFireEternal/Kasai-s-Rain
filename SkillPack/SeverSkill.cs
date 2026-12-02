@@ -1,0 +1,193 @@
+using EntityStates;
+using R2API;
+using RoR2;
+using RoR2.Projectile;
+using RoR2.Skills;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Networking;
+
+namespace SkillPack
+{
+    // Huntress secondary alt. Everything is reused from the base game: a scaled clone of the Laser Glaive
+    // projectile (and its ghost), her ThrowGlaive animation and sound, and the Laser Glaive icon.
+    public static class SeverSkill
+    {
+        public static SkillDef Def;
+        public static GameObject Projectile;
+
+        public const float Scale = 3f;           // giant glaive
+        public const float MaxDistance = 35f;
+        public const float Speed = 40f;
+        public const float TickInterval = 0.2f;  // each enemy is re-hit this often
+        public const float DamageCoefficient = 1.2f;   // per tick
+
+        public static void Register()
+        {
+            var huntress = Plugin.LoadBody("Prefabs/CharacterBodies/HuntressBody");
+            if (!huntress) { Plugin.Log.LogError("HuntressBody not found, Sever not added."); return; }
+
+            Def = Plugin.MakeSkill("HuntressSever", typeof(SeverThrowState), "Weapon", 6f,
+                "Sever",
+                "Throw a <style=cIsDamage>giant glaive</style> that flies out and brakes smoothly, then boomerangs back to you, " +
+                "spinning and hitting enemies every 0.2s for <style=cIsDamage>120% damage</style>.");
+            Def.isCombatSkill = true;
+
+            // Reuse the Laser Glaive icon (her alt primary); fall back to her first secondary icon.
+            var loc = huntress.GetComponent<SkillLocator>();
+            Sprite icon = null;
+            foreach (var v in loc.primary.skillFamily.variants)
+                if (v.skillDef && v.skillDef.skillName.ToLower().Contains("glaive")) icon = v.skillDef.icon;
+            if (!icon && loc.secondary.skillFamily.variants.Length > 0) icon = loc.secondary.skillFamily.variants[0].skillDef.icon;
+            Def.icon = icon;
+
+            Plugin.AddVariant(huntress, loc.secondary, Def);
+            BuildProjectile();
+        }
+
+        static void BuildProjectile()
+        {
+            GameObject src = null;
+            try { src = UnityEngine.AddressableAssets.Addressables.LoadAssetAsync<GameObject>("RoR2/Base/Huntress/HuntressGlaive.prefab").WaitForCompletion(); } catch { }
+            if (!src) try { src = LegacyResourcesAPI.Load<GameObject>("Prefabs/Projectiles/HuntressGlaive"); } catch { }
+            if (!src) { Plugin.Log.LogError("Laser Glaive projectile not found, Sever has no projectile."); return; }
+
+            Projectile = PrefabAPI.InstantiateClone(src, "SeverGlaive", true);
+
+            // Strip the original's steering/impact behaviours; Sever drives its own motion.
+            var keep = new HashSet<System.Type> {
+                typeof(ProjectileController), typeof(ProjectileDamage), typeof(ProjectileOverlapAttack),
+                typeof(ProjectileNetworkTransform), typeof(TeamFilter), typeof(HitBoxGroup) };
+            foreach (var c in Projectile.GetComponents<MonoBehaviour>())
+            {
+                if (keep.Contains(c.GetType()) || c is NetworkIdentity) continue;
+                if (c.GetType().Namespace == "RoR2.Projectile") Object.DestroyImmediate(c);
+            }
+
+            var pc = Projectile.GetComponent<ProjectileController>();
+            if (pc && pc.ghostPrefab)
+            {
+                var ghost = PrefabAPI.InstantiateClone(pc.ghostPrefab, "SeverGlaiveGhost", false);
+                ghost.transform.localScale *= Scale;
+                pc.ghostPrefab = ghost;
+            }
+            Projectile.transform.localScale *= Scale;
+
+            var overlap = Projectile.GetComponent<ProjectileOverlapAttack>();
+            if (overlap)
+            {
+                overlap.damageCoefficient = 1f;       // ProjectileDamage already carries the skill's 120%
+                overlap.resetInterval = TickInterval; // rapid, repeated hits on everything it passes through
+                overlap.overlapProcCoefficient = 0.5f;
+            }
+            else Plugin.Log.LogWarning("Sever: the glaive prefab has no ProjectileOverlapAttack, so it will not deal damage.");
+
+            Projectile.AddComponent<SeverGlaive>();
+            ContentAddition.AddProjectile(Projectile);
+        }
+    }
+
+    // Same wind-up and spin throw as the Laser Glaive: plays the base game's animation and sound.
+    public class SeverThrowState : BaseState
+    {
+        float duration, fireTime; bool fired;
+
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            duration = 0.9f / attackSpeedStat;
+            fireTime = 0.35f * duration;
+            StartAimMode(2f, false);
+            PlayAnimation("Gesture, Override", "ThrowGlaive", "ThrowGlaive.playbackRate", duration);
+        }
+
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (!fired && fixedAge >= fireTime) { fired = true; Fire(); }
+            if (fixedAge >= duration && isAuthority) outer.SetNextStateToMain();
+        }
+
+        void Fire()
+        {
+            Util.PlaySound(EntityStates.Huntress.HuntressWeapon.ThrowGlaive.attackSoundString, gameObject);
+            if (!isAuthority || !SeverSkill.Projectile) return;
+            Ray aim = GetAimRay();
+            ProjectileManager.instance.FireProjectile(SeverSkill.Projectile, aim.origin,
+                Util.QuaternionSafeLookRotation(aim.direction), gameObject,
+                damageStat * SeverSkill.DamageCoefficient, 0f, RollCrit());
+        }
+
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
+    }
+
+    // Server-side motion for the glaive: constant braking to a stop at max range (or just short of a wall),
+    // then accelerates home toward the Huntress and is caught.
+    public class SeverGlaive : MonoBehaviour
+    {
+        const float Lifetime = 6f, CatchRadius = 2.5f, WallMargin = 0.5f, SpinDegPerSec = 1080f;
+
+        ProjectileController pc;
+        Rigidbody rb;
+        Vector3 dir, startPos;
+        float v, baseDecel, age;
+        bool returning;
+
+        void Start()
+        {
+            pc = GetComponent<ProjectileController>();
+            rb = GetComponent<Rigidbody>();
+            if (rb) { rb.isKinematic = true; rb.useGravity = false; }
+            startPos = transform.position;
+            dir = transform.forward;
+            v = SeverSkill.Speed;
+            // Stop exactly at max distance: a = v^2 / (2D)
+            baseDecel = v * v / (2f * SeverSkill.MaxDistance);
+        }
+
+        void FixedUpdate()
+        {
+            transform.Rotate(Vector3.up, SpinDegPerSec * Time.fixedDeltaTime, Space.Self);   // visual spin
+            if (!NetworkServer.active) return;
+
+            age += Time.fixedDeltaTime;
+            var owner = pc ? pc.owner : null;
+            if (!owner || age > Lifetime) { Destroy(gameObject); return; }
+
+            float dt = Time.fixedDeltaTime;
+            Vector3 pos = transform.position;
+
+            if (!returning)
+            {
+                float remaining = Mathf.Max(SeverSkill.MaxDistance - Vector3.Distance(startPos, pos), 0.1f);
+                float a = Mathf.Max(baseDecel, v * v / (2f * remaining));
+
+                // Smooth wall stop: if a wall lies inside the stopping distance, brake to stop just short of it.
+                float stopDist = v * v / (2f * a);
+                if (Physics.SphereCast(pos, 0.5f, dir, out var hit, stopDist + 1f, LayerIndex.world.mask, QueryTriggerInteraction.Ignore))
+                {
+                    float room = Mathf.Max(hit.distance - WallMargin, 0.1f);
+                    a = Mathf.Max(a, v * v / (2f * room));
+                }
+
+                v -= a * dt;
+                if (v <= 0.5f) { returning = true; v = 0f; }
+                else Move(pos + dir * v * dt);
+            }
+            else
+            {
+                var body = owner.GetComponent<CharacterBody>();
+                Vector3 home = body ? body.corePosition : owner.transform.position;
+                Vector3 to = home - pos;
+                if (to.magnitude <= CatchRadius) { Destroy(gameObject); return; }   // caught
+                v = Mathf.Min(v + baseDecel * dt, SeverSkill.Speed);
+                Move(pos + to.normalized * v * dt);
+            }
+        }
+
+        void Move(Vector3 p)
+        {
+            if (rb) rb.MovePosition(p); else transform.position = p;
+        }
+    }
+}
