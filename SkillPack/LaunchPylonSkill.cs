@@ -80,7 +80,7 @@ namespace SkillPack
         }
     }
 
-    // Same throw animation and sound as the Loader's own pylon throw.
+    // Same throw animation as the Loader's own pylon throw (the sound name is not known, so none is played).
     public class ThrowLaunchPylonState : BaseState
     {
         float duration, fireTime; bool fired;
@@ -103,7 +103,6 @@ namespace SkillPack
 
         void Fire()
         {
-            Util.PlaySound(EntityStates.Loader.ThrowPylon.attackSoundString, gameObject);
             if (!isAuthority || !LaunchPylonSkill.Projectile) return;
             Ray aim = GetAimRay();
             ProjectileManager.instance.FireProjectile(LaunchPylonSkill.Projectile, aim.origin,

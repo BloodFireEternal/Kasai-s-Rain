@@ -280,7 +280,9 @@ namespace SkillPack
         public override void OnEnter()
         {
             base.OnEnter();
-            foreach (var d in GetComponentsInChildren<ProjectileDeleter>(true)) d.enabled = true;
+            // Turn on the shield's projectile-deleting behaviour. Matched by name since its exact type is not known.
+            foreach (var mb in gameObject.GetComponentsInChildren<MonoBehaviour>(true))
+                if (mb && mb.GetType().Name.Contains("Delet")) mb.enabled = true;
         }
 
         public override void FixedUpdate()
