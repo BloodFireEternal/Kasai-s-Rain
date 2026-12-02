@@ -66,12 +66,9 @@ namespace SkillPack
             {
                 var ghost = PrefabAPI.InstantiateClone(visual, "SeverGlaiveGhost", false);
                 // It is an effect prefab; turn it into a projectile ghost.
-                foreach (var mb in ghost.GetComponentsInChildren<MonoBehaviour>(true))
-                {
-                    string n = mb ? mb.GetType().Name : "";
-                    if (n == "OrbEffect" || n == "EffectComponent" || n == "VFXAttributes" || n == "DestroyOnTimer" || n == "ShakeEmitter")
-                        Object.DestroyImmediate(mb);
-                }
+                foreach (var wanted in new[] { "OrbEffect", "VFXAttributes", "EffectComponent", "DestroyOnTimer", "ShakeEmitter" })
+                    foreach (var mb in ghost.GetComponentsInChildren<MonoBehaviour>(true))
+                        if (mb && mb.GetType().Name == wanted) Object.DestroyImmediate(mb);
                 if (!ghost.GetComponent<ProjectileGhostController>()) ghost.AddComponent<ProjectileGhostController>();
                 ghost.transform.localScale *= Scale;
                 pc.ghostPrefab = ghost;

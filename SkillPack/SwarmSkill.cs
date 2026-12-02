@@ -209,7 +209,7 @@ namespace SkillPack
             {
                 masterPrefab = SwarmSkill.MiniMaster,
                 position = at,
-                rotation = body.transform.rotation,
+                rotation = body.gameObject.transform.rotation,
                 summonerBodyObject = body.gameObject,
                 ignoreTeamMemberLimit = true,
                 inventoryToCopy = body.inventory,
@@ -250,9 +250,9 @@ namespace SkillPack
 
         Vector3 SlotPosition(int slot)
         {
-            Vector3 fwd = body.inputBank ? body.inputBank.aimDirection : body.transform.forward;
+            Vector3 fwd = body.inputBank ? body.inputBank.aimDirection : body.gameObject.transform.forward;
             fwd.y = 0f;
-            if (fwd.sqrMagnitude < 0.01f) fwd = body.transform.forward;
+            if (fwd.sqrMagnitude < 0.01f) fwd = body.gameObject.transform.forward;
             fwd.Normalize();
             Vector3 right = Vector3.Cross(Vector3.up, fwd);
             Vector3 c = body.corePosition;

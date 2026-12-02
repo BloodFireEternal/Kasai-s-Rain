@@ -36,14 +36,14 @@ namespace SkillPack
                 "Fire a fast lightning bolt for <style=cIsDamage>220% damage</style>. Hitting a target gives <style=cIsUtility>+5 armor for 10s</style> (stacks).");
             Bolt.mustKeyPress = false;
             Bolt.isCombatSkill = true;
-            Bolt.icon = Plugin.IconOf("RoR2/Base/Mage/Skills.Mage.LightningBolt.asset");   // her Lightning Bolt icon (recolored to Xi later)
+            Bolt.icon = Plugin.IconOf("RoR2/Base/Mage/MageBodyFireLightningBolt.asset");   // her Lightning Bolt icon (recolored to Xi later)
             Plugin.AddVariant(mage, loc.primary, Bolt);
 
             Beam = Plugin.MakeSkill("MageXiBeam", typeof(XiBeamState), "Weapon", BeamCooldown, "Xi Beam",
                 "Hold to channel a beam for 4s, hitting for <style=cIsDamage>150% damage</style> every 0.1s. Keep holding to continue, spending <style=cIsUtility>10 armor per second</style>.");
             Beam.isCombatSkill = true;
             Beam.beginSkillCooldownOnSkillEnd = true;   // the cooldown starts when the channel ends
-            Beam.icon = Plugin.IconOf("RoR2/Base/Mage/Skills.Mage.FlyUp.asset");   // her Ion Surge icon (recolored to Xi later)
+            Beam.icon = Plugin.IconOf("RoR2/Base/Mage/MageBodyFlyUp.asset");   // her Ion Surge icon (recolored to Xi later)
             Plugin.AddVariant(mage, loc.special, Beam);
 
             Barrier = Plugin.MakeSkill("MageXiBarrier", typeof(XiBarrierState), "Weapon", BarrierCooldown, "Xi Barrier",
@@ -122,12 +122,12 @@ namespace SkillPack
 
         static void BuildBolt()
         {
-            var src = Plugin.Load<GameObject>("RoR2/Base/Mage/MageLightningboltBasic.prefab");
+            var src = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/MinorConstructProjectile.prefab");
             if (!src) { Plugin.Log.LogError("Artificer lightning bolt projectile not found, Xi Bolt has no projectile."); return; }
 
             BoltProjectile = PrefabAPI.InstantiateClone(src, "XiBolt", true);
             var pc = BoltProjectile.GetComponent<ProjectileController>();
-            if (pc && !pc.ghostPrefab) pc.ghostPrefab = Plugin.Load<GameObject>("RoR2/Base/Mage/MageLightningboltGhost.prefab");
+            if (pc && !pc.ghostPrefab) pc.ghostPrefab = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/MinorConstructProjectileGhost.prefab");
             var simple = BoltProjectile.GetComponent<ProjectileSimple>();
             if (simple) simple.desiredForwardSpeed = BoltSpeed;   // faster than the stock bolt
             BoltProjectile.AddComponent<XiBoltMarker>();   // lets the hit event recognise Xi Bolt hits
@@ -148,7 +148,7 @@ namespace SkillPack
             duration = XiSkills.BoltInterval / attackSpeedStat;
             StartAimMode(2f, false);
             PlayAnimation("Gesture, Additive", "FireGauntlet", "FireGauntlet.playbackRate", duration);
-            var flash = Plugin.Load<GameObject>("RoR2/Base/Mage/MuzzleflashMageLightning.prefab");
+            var flash = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/MuzzleflashMinorConstruct.prefab");
             if (flash) EffectManager.SimpleMuzzleFlash(flash, gameObject, "MuzzleLeft", false);
             if (isAuthority && XiSkills.BoltProjectile)
             {
@@ -173,19 +173,33 @@ namespace SkillPack
     public class XiBeamState : BaseState
     {
         float tickTimer, drainTimer;
-        GameObject tracer;
+        GameObject tracer, laserVisual;
 
         public override void OnEnter()
         {
             base.OnEnter();
             tracer = Plugin.Load<GameObject>("RoR2/Base/Common/VFX/TracerNoSmoke.prefab");
             PlayAnimation("Gesture, Override", "Flamethrower", "Flamethrower.playbackRate", XiSkills.BeamBaseTime);
+            try
+            {
+                var laser = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/LaserMajorConstruct.prefab");
+                var muzzle = FindModelChild("MuzzleRight");
+                if (laser && muzzle) { laserVisual = Object.Instantiate(laser, muzzle.position, muzzle.rotation); }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Xi Beam laser visual failed: " + e.Message); }
         }
 
         public override void FixedUpdate()
         {
             base.FixedUpdate();
             StartAimMode(0.5f, false);
+            if (laserVisual)
+            {
+                var muzzle = FindModelChild("MuzzleRight");
+                Ray r = GetAimRay();
+                laserVisual.transform.position = muzzle ? muzzle.position : r.origin;
+                laserVisual.transform.rotation = Util.QuaternionSafeLookRotation(r.direction);
+            }
 
             tickTimer -= Time.fixedDeltaTime;
             if (tickTimer <= 0f && isAuthority)
@@ -229,6 +243,7 @@ namespace SkillPack
         public override void OnExit()
         {
             PlayCrossfade("Gesture, Override", "BufferEmpty", 0.2f);
+            if (laserVisual) Object.Destroy(laserVisual);
             base.OnExit();
         }
 

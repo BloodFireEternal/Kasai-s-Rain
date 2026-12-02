@@ -45,7 +45,7 @@ namespace SkillPack
                 "Beacon: Mining Pod",
                 "Call down a pod that <style=cIsUtility>digs up 2 chests</style>, one after the other, at normal price. " +
                 "Digging <style=cIsDamage>slows with every nearby enemy</style>.");
-            Def.icon = Plugin.IconOf("RoR2/Base/Captain/Skills.Captain.CaptainSupplyDropHacking.asset") ?? template.icon;   // reuse an existing beacon icon
+            Def.icon = Plugin.IconOf("RoR2/Base/Captain/CallSupplyDropHacking.asset") ?? template.icon;   // reuse an existing beacon icon
             Def.isCombatSkill = false;
             foreach (var gs in slots) Plugin.AddVariant(captain, gs, Def);
 
@@ -106,8 +106,29 @@ namespace SkillPack
     {
         public override void OnEnter()
         {
-            supplyDropPrefab = MiningPodSkill.PodPrefab;
+            // The stock Hacking state carries the configured effects/sounds; copy any that this subclass lacks,
+            // and swap in the Mining Pod prefab only for the duration of the base call.
+            const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance
+                | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.FlattenHierarchy;
+            var hack = typeof(EntityStates.Captain.Weapon.CallSupplyDropBase).Assembly.GetType("EntityStates.Captain.Weapon.CallSupplyDropHacking");
+            var baseType = typeof(EntityStates.Captain.Weapon.CallSupplyDropBase);
+            System.Reflection.FieldInfo podField = null; object podOld = null;
+            if (hack != null)
+                foreach (var tf in hack.GetFields(F))
+                {
+                    var bf = baseType.GetField(tf.Name, F);
+                    if (bf == null || !typeof(Object).IsAssignableFrom(bf.FieldType) && bf.FieldType != typeof(string)) continue;
+                    object src = tf.IsStatic ? tf.GetValue(null) : null;
+                    if (src == null) continue;
+                    object cur = bf.GetValue(bf.IsStatic ? null : this);
+                    if (bf.Name == "supplyDropPrefab") { podField = bf; podOld = cur; continue; }
+                    if (cur == null || (cur is Object o && !o)) bf.SetValue(bf.IsStatic ? null : this, src);
+                }
+            if (podField == null) podField = baseType.GetField("supplyDropPrefab", F);
+            if (podField != null) { podOld = podField.GetValue(podField.IsStatic ? null : this); podField.SetValue(podField.IsStatic ? null : this, MiningPodSkill.PodPrefab); }
+            else supplyDropPrefab = MiningPodSkill.PodPrefab;
             base.OnEnter();
+            if (podField != null && podField.IsStatic) podField.SetValue(null, podOld);   // never leave the stock beacons pointing at our pod
         }
     }
 
