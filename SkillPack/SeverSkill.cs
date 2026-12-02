@@ -114,6 +114,7 @@ namespace SkillPack
         void Fire()
         {
             Util.PlaySound(EntityStates.Huntress.HuntressWeapon.ThrowGlaive.attackSoundString, gameObject);
+            Plugin.Log.LogInfo("Sever thrown (authority=" + isAuthority + ", projectile=" + (SeverSkill.Projectile ? "ok" : "MISSING") + ")");
             if (!isAuthority || !SeverSkill.Projectile) return;
             Ray aim = GetAimRay();
             ProjectileManager.instance.FireProjectile(SeverSkill.Projectile, aim.origin,
@@ -142,6 +143,9 @@ namespace SkillPack
             rb = GetComponent<Rigidbody>();
             if (rb) { rb.isKinematic = true; rb.useGravity = false; }
             startPos = transform.position;
+            Plugin.Log.LogInfo("Sever glaive started at " + transform.position + " server=" + NetworkServer.active + " rigidbody=" + (rb != null)
+                + " overlap=" + (GetComponent<ProjectileOverlapAttack>() != null) + " hitboxes=" + GetComponentsInChildren<HitBox>(true).Length
+                + " renderers=" + GetComponentsInChildren<Renderer>(true).Length);
             dir = transform.forward;
             v = SeverSkill.Speed;
             // Stop exactly at max distance: a = v^2 / (2D)
@@ -155,7 +159,7 @@ namespace SkillPack
 
             age += Time.fixedDeltaTime;
             var owner = pc ? pc.owner : null;
-            if (!owner || age > Lifetime) { Destroy(gameObject); return; }
+            if (!owner || age > Lifetime) { Plugin.Log.LogInfo("Sever glaive removed (owner " + (owner ? "ok" : "missing") + ", age " + age.ToString("0.0") + ")"); Destroy(gameObject); return; }
 
             float dt = Time.fixedDeltaTime;
             Vector3 pos = transform.position;
