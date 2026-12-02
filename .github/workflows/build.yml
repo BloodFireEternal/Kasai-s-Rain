@@ -14,6 +14,7 @@ jobs:
         with: { name: SkillPack, path: SkillPack/bin/Release/netstandard2.1/KasaisRainSkillPack.dll }
       - name: Publish built mod into dist/
         run: |
+          rm -rf dist/BepInEx dist/SkillPack-mod.zip
           mkdir -p dist/BepInEx/plugins/KasaisRain
           cp SkillPack/bin/Release/netstandard2.1/KasaisRainSkillPack.dll dist/BepInEx/plugins/KasaisRain/
           (cd dist && zip -qr SkillPack-mod.zip BepInEx)
