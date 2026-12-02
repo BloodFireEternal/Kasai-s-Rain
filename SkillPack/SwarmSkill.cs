@@ -58,8 +58,8 @@ namespace SkillPack
         // Clone the stock turret body/master so the mini's stats and size exist on every client.
         static void BuildMini()
         {
-            var bodyPrefab = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiTurretBody.prefab");
-            var masterPrefab = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiTurretMaster.prefab");
+            var bodyPrefab = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiWalkerTurretBody.prefab");
+            var masterPrefab = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiWalkerTurretMaster.prefab");
 
             MiniBody = PrefabAPI.InstantiateClone(bodyPrefab, "SwarmMiniBody", true);
             var b = MiniBody.GetComponent<CharacterBody>();
@@ -71,12 +71,16 @@ namespace SkillPack
 
             var ml = MiniBody.GetComponent<ModelLocator>();
             if (ml && ml.modelTransform) ml.modelTransform.localScale *= ModelScale;
+            if (ml && ml.modelBaseTransform) ml.modelBaseTransform.localPosition *= ModelScale;   // keep the feet on the shrunken capsule
 
             MiniBody.AddComponent<SwarmMiniMover>();
             ContentAddition.AddBody(MiniBody);
 
             MiniMaster = PrefabAPI.InstantiateClone(masterPrefab, "SwarmMiniMaster", true);
             MiniMaster.GetComponent<CharacterMaster>().bodyPrefab = MiniBody;
+            // The mobile turret's own AI would wander after the Engineer; the Swarm drives movement and shooting itself.
+            foreach (var ai in MiniMaster.GetComponents<RoR2.CharacterAI.BaseAI>()) Object.DestroyImmediate(ai, true);
+            foreach (var d in MiniMaster.GetComponents<RoR2.CharacterAI.AISkillDriver>()) Object.DestroyImmediate(d, true);
             ContentAddition.AddMaster(MiniMaster);
         }
     }
@@ -119,63 +123,73 @@ namespace SkillPack
     }
 
     // Moves a mini smoothly toward a target. The server drives it; the body is kinematic and hovers.
+    // Runs on the mobile (walking) turret body: walks to the slot it is given using the turret's own legs and
+    // animations, shoots the nearest enemy it can see, and holds still when there is no slot to walk to.
     public class SwarmMiniMover : MonoBehaviour
     {
         public Vector3 target;
         public bool hasTarget;
-        Rigidbody rb;
+        const float Arrive = 0.6f, TeleportDistance = 70f, SightRange = 45f;
+        CharacterBody body;
+        CharacterMotor motor;
+        bool resized;
 
-        void Awake()
+        void Awake() { body = GetComponent<CharacterBody>(); motor = GetComponent<CharacterMotor>(); }
+
+        // Shrink the walking capsule to match the shrunken model, so it stands on the ground at its new size.
+        void Resize()
         {
-            rb = GetComponent<Rigidbody>();
-            if (rb) { rb.isKinematic = true; rb.useGravity = false; }
-        }
-
-        const float WalkSpeed = 16f, Arrive = 0.25f;
-
-        // The slot position, dropped onto the ground so the mini never hovers.
-        float lift = -1f;
-
-        // How far the body's origin sits above its lowest point, so the base rests on the ground instead of sinking into it.
-        float Lift()
-        {
-            if (lift >= 0f) return lift;
-            lift = 0.5f;
-            var cap = GetComponent<CapsuleCollider>();
-            var box = GetComponent<BoxCollider>();
-            var body = GetComponent<CharacterBody>();
-            if (cap) lift = Mathf.Max(0f, (cap.height * 0.5f - cap.center.y) * transform.lossyScale.y);
-            else if (box) lift = Mathf.Max(0f, (box.size.y * 0.5f - box.center.y) * transform.lossyScale.y);
-            else if (body) lift = body.radius;
-            Plugin.Log.LogInfo("Swarm mini ground lift: " + lift.ToString("0.00") + "m");
-            return lift;
-        }
-
-        Vector3 Grounded(Vector3 p)
-        {
-            if (Physics.Raycast(p + Vector3.up * 6f, Vector3.down, out var hit, 40f, LayerIndex.world.mask, QueryTriggerInteraction.Ignore))
-                return hit.point + Vector3.up * Lift();
-            return p;
+            resized = true;
+            try
+            {
+                var cap = GetComponent<CapsuleCollider>();
+                if (motor && motor.Motor)
+                    motor.Motor.SetCapsuleDimensions(motor.Motor.Capsule.radius * SwarmSkill.ModelScale,
+                        motor.Motor.Capsule.height * SwarmSkill.ModelScale, motor.Motor.Capsule.center.y * SwarmSkill.ModelScale);
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Swarm mini resize failed: " + e.Message); }
         }
 
         void FixedUpdate()
         {
-            if (!NetworkServer.active || !hasTarget) return;
-            Vector3 pos = rb ? rb.position : transform.position;
-            Vector3 goal = Grounded(target);
-            Vector3 flat = new Vector3(goal.x - pos.x, 0f, goal.z - pos.z);
-            Vector3 next;
-            if (flat.sqrMagnitude > 60f * 60f) next = goal;   // far behind (teleport, respawn): catch up at once
-            else
+            if (!resized) Resize();
+            if (!NetworkServer.active || !body || !body.inputBank) return;
+
+            Vector3 move = Vector3.zero;
+            if (hasTarget)
             {
-                float step = Mathf.Min(flat.magnitude, WalkSpeed * Time.fixedDeltaTime);
-                Vector3 horiz = flat.magnitude > Arrive ? pos + flat.normalized * step : pos;
-                // Stay glued to the ground under wherever it is walking.
-                next = Grounded(horiz);
-                if (flat.magnitude > Arrive && flat.sqrMagnitude > 0.01f)
-                    transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(flat.normalized), 10f * Time.fixedDeltaTime);
+                Vector3 to = target - transform.position;
+                if (to.sqrMagnitude > TeleportDistance * TeleportDistance)
+                    TeleportHelper.TeleportBody(body, target);
+                else
+                {
+                    to.y = 0f;
+                    if (to.magnitude > Arrive) move = to.normalized;
+                }
             }
-            if (rb) rb.MovePosition(next); else transform.position = next;
+            body.inputBank.moveVector = move;
+            var dir = GetComponent<CharacterDirection>();
+            if (dir && move != Vector3.zero) dir.moveVector = move;
+
+            // Shoot the nearest visible enemy with the turret's own primary.
+            var search = new BullseyeSearch
+            {
+                teamMaskFilter = TeamMask.GetEnemyTeams(body.teamComponent.teamIndex),
+                searchOrigin = body.corePosition, searchDirection = body.inputBank.aimDirection,
+                maxDistanceFilter = SightRange, sortMode = BullseyeSearch.SortMode.Distance,
+                filterByLoS = true, filterByDistinctEntity = true
+            };
+            search.RefreshCandidates();
+            search.FilterOutGameObject(gameObject);
+            HurtBox hb = null;
+            foreach (var h in search.GetResults()) { hb = h; break; }
+            if (hb)
+            {
+                Vector3 aim = (hb.transform.position - body.inputBank.aimOrigin).normalized;
+                body.inputBank.aimDirection = aim;
+                if (dir && move == Vector3.zero) dir.moveVector = new Vector3(aim.x, 0f, aim.z);
+            }
+            body.inputBank.skill1.PushState(hb);
         }
     }
 
