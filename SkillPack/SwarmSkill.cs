@@ -161,7 +161,6 @@ namespace SkillPack
             if (rb) rb.MovePosition(next); else transform.position = next;
         }
     }
-    }
 
     // Server-side. Lives on the Engineer's body and owns the 3 minis.
     public class SwarmController : MonoBehaviour
