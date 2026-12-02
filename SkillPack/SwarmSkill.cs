@@ -23,7 +23,7 @@ namespace SkillPack
         public const float DamageScale = 0.2f;     // 20% of a normal turret's damage
         public const float AttackSpeedScale = 3f;  // 3x attack speed
         public const float HealthScale = 0.5f;     // half a turret's HP
-        public const float ModelScale = 0.6f;
+        public const float ModelScale = 1f / 3f;   // a third the size of a regular turret
 
         public static void Register()
         {
@@ -131,15 +131,36 @@ namespace SkillPack
             if (rb) { rb.isKinematic = true; rb.useGravity = false; }
         }
 
+        const float WalkSpeed = 16f, Arrive = 0.25f;
+
+        // The slot position, dropped onto the ground so the mini never hovers.
+        Vector3 Grounded(Vector3 p)
+        {
+            if (Physics.Raycast(p + Vector3.up * 6f, Vector3.down, out var hit, 40f, LayerIndex.world.mask, QueryTriggerInteraction.Ignore))
+                return hit.point;
+            return p;
+        }
+
         void FixedUpdate()
         {
             if (!NetworkServer.active || !hasTarget) return;
             Vector3 pos = rb ? rb.position : transform.position;
-            Vector3 next = (target - pos).sqrMagnitude > 60f * 60f
-                ? target
-                : Vector3.Lerp(pos, target, 1f - Mathf.Exp(-8f * Time.fixedDeltaTime));
+            Vector3 goal = Grounded(target);
+            Vector3 flat = new Vector3(goal.x - pos.x, 0f, goal.z - pos.z);
+            Vector3 next;
+            if (flat.sqrMagnitude > 60f * 60f) next = goal;   // far behind (teleport, respawn): catch up at once
+            else
+            {
+                float step = Mathf.Min(flat.magnitude, WalkSpeed * Time.fixedDeltaTime);
+                Vector3 horiz = flat.magnitude > Arrive ? pos + flat.normalized * step : pos;
+                // Stay glued to the ground under wherever it is walking.
+                next = Grounded(horiz);
+                if (flat.magnitude > Arrive && flat.sqrMagnitude > 0.01f)
+                    transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(flat.normalized), 10f * Time.fixedDeltaTime);
+            }
             if (rb) rb.MovePosition(next); else transform.position = next;
         }
+    }
     }
 
     // Server-side. Lives on the Engineer's body and owns the 3 minis.
