@@ -58,8 +58,8 @@ namespace SkillPack
         // Clone the stock turret body/master so the mini's stats and size exist on every client.
         static void BuildMini()
         {
-            var bodyPrefab = LegacyResourcesAPI.Load<GameObject>("Prefabs/CharacterBodies/EngiTurretBody");
-            var masterPrefab = LegacyResourcesAPI.Load<GameObject>("Prefabs/CharacterMasters/EngiTurretMaster");
+            var bodyPrefab = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiTurretBody.prefab");
+            var masterPrefab = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiTurretMaster.prefab");
 
             MiniBody = PrefabAPI.InstantiateClone(bodyPrefab, "SwarmMiniBody", true);
             var b = MiniBody.GetComponent<CharacterBody>();

@@ -22,9 +22,9 @@ namespace SkillPack
         public const float MinSpeed = 0.15f;
 
         static readonly string[] ChestCards = {
-            "SpawnCards/InteractableSpawnCard/iscChest1", "SpawnCards/InteractableSpawnCard/iscChest2",
-            "SpawnCards/InteractableSpawnCard/iscCategoryChestDamage", "SpawnCards/InteractableSpawnCard/iscCategoryChestHealing",
-            "SpawnCards/InteractableSpawnCard/iscCategoryChestUtility" };
+            "RoR2/Base/Chest1/iscChest1.asset", "RoR2/Base/Chest2/iscChest2.asset",
+            "RoR2/Base/CategoryChest/iscCategoryChestDamage.asset", "RoR2/Base/CategoryChest/iscCategoryChestHealing.asset",
+            "RoR2/Base/CategoryChest/iscCategoryChestUtility.asset" };
 
         public static void Register()
         {
@@ -45,7 +45,7 @@ namespace SkillPack
                 "Beacon: Mining Pod",
                 "Call down a pod that <style=cIsUtility>digs up 2 chests</style>, one after the other, at normal price. " +
                 "Digging <style=cIsDamage>slows with every nearby enemy</style>.");
-            Def.icon = template.icon;   // reuse an existing beacon icon
+            Def.icon = Plugin.IconOf("RoR2/Base/Captain/Skills.Captain.CaptainSupplyDropHacking.asset") ?? template.icon;   // reuse an existing beacon icon
             Def.isCombatSkill = false;
             foreach (var gs in slots) Plugin.AddVariant(captain, gs, Def);
 
@@ -66,10 +66,7 @@ namespace SkillPack
 
         static void BuildPod()
         {
-            GameObject src = null;
-            foreach (var addr in new[] { "RoR2/Base/Captain/CaptainSupplyDrop, Hacking.prefab", "RoR2/Base/Captain/CaptainSupplyDrop, Hacking" })
-            { try { src = UnityEngine.AddressableAssets.Addressables.LoadAssetAsync<GameObject>(addr).WaitForCompletion(); } catch { } if (src) break; }
-            if (!src) try { src = LegacyResourcesAPI.Load<GameObject>("Prefabs/NetworkedObjects/Captain/CaptainSupplyDrop, Hacking"); } catch { }
+            var src = Plugin.Load<GameObject>("RoR2/Base/Captain/CaptainSupplyDrop, Hacking.prefab");
             if (!src) { Plugin.Log.LogError("Hacking Beacon pod prefab not found, Mining Pod has no pod."); return; }
 
             PodPrefab = PrefabAPI.InstantiateClone(src, "MiningPod", true);
@@ -81,7 +78,7 @@ namespace SkillPack
             ContentAddition.AddEntityState(typeof(PodDigState), out _);
         }
 
-        public static SpawnCard PickCard() => LegacyResourcesAPI.Load<SpawnCard>(ChestCards[Random.Range(0, ChestCards.Length)]);
+        public static SpawnCard PickCard() => Plugin.Load<SpawnCard>(ChestCards[Random.Range(0, ChestCards.Length)]);
 
         // Dig time scales with the chest's base cost, like the Hacking Beacon's speed does.
         public static float DigTime(SpawnCard card) => card ? BaseDigTime * Mathf.Max(1f, card.directorCreditCost / 25f) : BaseDigTime;

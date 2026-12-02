@@ -1,5 +1,3 @@
-// UNTESTED SCAFFOLD. Written without a compiler or the game assemblies, so API names
-// come from memory of RoR2 / R2API. Expect a few compile fixes on first build.
 using BepInEx;
 using R2API;
 using RoR2;
@@ -12,7 +10,7 @@ namespace SkillPack
 {
     [BepInDependency(R2API.R2API.PluginGUID)]
     [BepInDependency(R2API.RecalculateStatsAPI.PluginGUID)]
-    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.2.0")]
+    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         public static Plugin Instance;
@@ -31,6 +29,20 @@ namespace SkillPack
             catch (System.Exception e) { Logger.LogError("Failed to register Xi skills: " + e); }
             try { MiningPodSkill.Register(); }
             catch (System.Exception e) { Logger.LogError("Failed to register Mining Pod: " + e); }
+        }
+
+        // Load any asset by its real addressables key (the keys come from the game's own catalog.json).
+        public static T Load<T>(string key) where T : UnityEngine.Object
+        {
+            try { return UnityEngine.AddressableAssets.Addressables.LoadAssetAsync<T>(key).WaitForCompletion(); }
+            catch (System.Exception e) { Log.LogError("Asset not found: " + key + " (" + e.Message + ")"); return null; }
+        }
+
+        // The icon of an existing skill def asset, so a new skill can reuse it.
+        public static Sprite IconOf(string skillDefKey)
+        {
+            var d = Load<SkillDef>(skillDefKey);
+            return d ? d.icon : null;
         }
 
         public static GameObject LoadBody(string bodyPath)

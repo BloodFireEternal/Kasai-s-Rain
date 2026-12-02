@@ -3,46 +3,15 @@ using UnityEngine;
 
 namespace SkillPack
 {
-    // Recolors the Xi skills to the Xi Construct's own colors, read from the game at startup
-    // (its brightest emissive material), so nothing is hand-picked. Falls back to cyan.
+    // The Xi Construct is dark metal with a yellow techno glow, so the Xi skills (icons and barrier) are recolored yellow.
     public static class XiColor
     {
-        public static float Hue = 0.5f;        // fallback: cyan
-        public static float Saturation = 0.8f;
+        public const float Hue = 0.14f;         // yellow
+        public const float Saturation = 0.9f;
 
-        // Called once at registration; the work happens when the body catalog is ready.
         public static void Apply()
         {
-            BodyCatalog.availability.CallWhenAvailable(() =>
-            {
-                try { Resolve(); } catch (System.Exception e) { Plugin.Log.LogWarning("Xi color lookup failed, using cyan: " + e.Message); }
-                try { Recolor(); } catch (System.Exception e) { Plugin.Log.LogError("Xi recolor failed: " + e); }
-            });
-        }
-
-        static void Resolve()
-        {
-            var prefab = BodyCatalog.FindBodyPrefab("MegaConstructBody");   // the Xi Construct
-            if (!prefab) { Plugin.Log.LogWarning("Xi Construct body not found, using cyan."); return; }
-
-            float best = 0f; Color bestColor = Color.clear;
-            foreach (var r in prefab.GetComponentsInChildren<Renderer>(true))
-                foreach (var m in r.sharedMaterials)
-                {
-                    if (!m) continue;
-                    foreach (var prop in new[] { "_EmColor", "_TintColor", "_Color" })
-                    {
-                        if (!m.HasProperty(prop)) continue;
-                        var c = m.GetColor(prop);
-                        Color.RGBToHSV(c, out _, out float s, out float v);
-                        float score = s * v * c.a;   // saturated and bright wins; greys score ~0
-                        if (score > best) { best = score; bestColor = c; }
-                    }
-                }
-            if (best <= 0.05f) { Plugin.Log.LogWarning("Xi Construct has no saturated color, using cyan."); return; }
-
-            Color.RGBToHSV(bestColor, out Hue, out Saturation, out _);
-            Plugin.Log.LogInfo("Xi color from Xi Construct: hue " + Hue.ToString("0.00") + ", saturation " + Saturation.ToString("0.00"));
+            try { Recolor(); } catch (System.Exception e) { Plugin.Log.LogError("Xi recolor failed: " + e); }
         }
 
         static void Recolor()
@@ -53,7 +22,7 @@ namespace SkillPack
             if (XiSkills.BarrierPrefab) RecolorShield(XiSkills.BarrierPrefab);
         }
 
-        // Move a color's hue to the Xi hue, keeping its brightness and (mostly) its saturation; greys stay grey.
+        // Move a color's hue to yellow, keeping its brightness; greys stay grey.
         public static Color Shift(Color c)
         {
             Color.RGBToHSV(c, out _, out float s, out float v);

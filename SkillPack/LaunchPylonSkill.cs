@@ -37,11 +37,7 @@ namespace SkillPack
             Def.isCombatSkill = false;
 
             // Reuse the M551 Pylon icon.
-            Sprite icon = null;
-            foreach (var v in loc.special.skillFamily.variants)
-                if (v.skillDef && v.skillDef.skillName.ToLower().Contains("pylon")) icon = v.skillDef.icon;
-            if (!icon && loc.special.skillFamily.variants.Length > 0) icon = loc.special.skillFamily.variants[0].skillDef.icon;
-            Def.icon = icon;
+            Def.icon = Plugin.IconOf("RoR2/Base/Loader/ThrowPylon.asset");
             Plugin.AddVariant(loader, loc.special, Def);
 
             BuildProjectile();
@@ -49,26 +45,24 @@ namespace SkillPack
 
         static void BuildProjectile()
         {
-            GameObject src = null;
-            try { src = UnityEngine.AddressableAssets.Addressables.LoadAssetAsync<GameObject>("RoR2/Base/Loader/LoaderPylon.prefab").WaitForCompletion(); } catch { }
-            if (!src) try { src = LegacyResourcesAPI.Load<GameObject>("Prefabs/Projectiles/LoaderPylon"); } catch { }
+            var src = Plugin.Load<GameObject>("RoR2/Base/Loader/LoaderPylon.prefab");
             if (!src) { Plugin.Log.LogError("Loader pylon projectile not found, Launch Pylon has no projectile."); return; }
 
             Projectile = PrefabAPI.InstantiateClone(src, "LaunchPylon", true);
 
             // Drop the pylon's own floating/zapping behaviours; the pad drives itself.
-            var keep = new HashSet<System.Type> { typeof(ProjectileController), typeof(ProjectileNetworkTransform), typeof(TeamFilter) };
+            // Components depend on each other (e.g. the beam controller needs ProjectileDamage), so remove dependents first.
             foreach (var c in Projectile.GetComponents<MonoBehaviour>())
-            {
-                if (keep.Contains(c.GetType()) || c is NetworkIdentity) continue;
-                if (c.GetType().Namespace == "RoR2.Projectile") Object.DestroyImmediate(c);
-            }
+                if (c && c.GetType().Namespace == "RoR2.Projectile" && c.GetType() != typeof(ProjectileController)
+                    && c.GetType() != typeof(ProjectileDamage) && c.GetType() != typeof(ProjectileNetworkTransform))
+                    Object.DestroyImmediate(c);
 
             // Same model as the pylon, upside down. The flip is on the visual only, so the pad itself stays level.
             var pc = Projectile.GetComponent<ProjectileController>();
-            if (pc && pc.ghostPrefab)
+            var ghostSrc = (pc && pc.ghostPrefab) ? pc.ghostPrefab : Plugin.Load<GameObject>("RoR2/Base/Loader/LoaderPylonGhost.prefab");
+            if (pc && ghostSrc)
             {
-                var ghost = PrefabAPI.InstantiateClone(pc.ghostPrefab, "LaunchPylonGhost", false);
+                var ghost = PrefabAPI.InstantiateClone(ghostSrc, "LaunchPylonGhost", false);
                 foreach (Transform child in ghost.transform)
                     if (child.GetComponentInChildren<Renderer>(true))
                         child.localRotation = Quaternion.Euler(180f, 0f, 0f) * child.localRotation;
@@ -91,7 +85,12 @@ namespace SkillPack
             duration = 0.6f / attackSpeedStat;
             fireTime = 0.3f * duration;
             StartAimMode(2f, false);
-            PlayAnimation("Gesture, Override", "ThrowPylon", "ThrowPylon.playbackRate", duration);
+            // The exact animation name is not among the game's string literals, so use the first state the Loader's animator really has.
+            var anim = GetModelAnimator();
+            if (anim)
+                foreach (var n in new[] { "ThrowPylon", "Throw1", "FireGauntletRight" })
+                    if (anim.HasState(anim.GetLayerIndex("Gesture, Override"), Animator.StringToHash(n)))
+                    { PlayAnimation("Gesture, Override", n, "Throw.playbackRate", duration); break; }
         }
 
         public override void FixedUpdate()
@@ -129,7 +128,7 @@ namespace SkillPack
             rb = GetComponent<Rigidbody>();
             if (rb) { rb.isKinematic = true; rb.useGravity = false; }
             velocity = transform.forward * LaunchPylonSkill.ThrowSpeed;
-            impactEffect = LegacyResourcesAPI.Load<GameObject>("Prefabs/Effects/ImpactEffects/LightningStrikeImpact");
+            impactEffect = Plugin.Load<GameObject>("RoR2/Base/Lightning/LightningStrikeImpact.prefab");
         }
 
         void FixedUpdate()

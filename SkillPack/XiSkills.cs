@@ -36,19 +36,19 @@ namespace SkillPack
                 "Fire a fast lightning bolt for <style=cIsDamage>220% damage</style>. Hitting a target gives <style=cIsUtility>+5 armor for 10s</style> (stacks).");
             Bolt.mustKeyPress = false;
             Bolt.isCombatSkill = true;
-            Bolt.icon = FindIcon(loc.primary, 1, "lightning");   // her Lightning Bolt icon (recolored to Xi later)
+            Bolt.icon = Plugin.IconOf("RoR2/Base/Mage/Skills.Mage.LightningBolt.asset");   // her Lightning Bolt icon (recolored to Xi later)
             Plugin.AddVariant(mage, loc.primary, Bolt);
 
             Beam = Plugin.MakeSkill("MageXiBeam", typeof(XiBeamState), "Weapon", BeamCooldown, "Xi Beam",
                 "Hold to channel a beam for 4s, hitting for <style=cIsDamage>150% damage</style> every 0.1s. Keep holding to continue, spending <style=cIsUtility>10 armor per second</style>.");
             Beam.isCombatSkill = true;
             Beam.beginSkillCooldownOnSkillEnd = true;   // the cooldown starts when the channel ends
-            Beam.icon = FindIcon(loc.special, 1, "flyup", "fly", "surge", "launch", "nova");   // her Ion Surge icon (recolored to Xi later)
+            Beam.icon = Plugin.IconOf("RoR2/Base/Mage/Skills.Mage.FlyUp.asset");   // her Ion Surge icon (recolored to Xi later)
             Plugin.AddVariant(mage, loc.special, Beam);
 
             Barrier = Plugin.MakeSkill("MageXiBarrier", typeof(XiBarrierState), "Weapon", BarrierCooldown, "Xi Barrier",
                 "Create a large barrier around you that <style=cIsUtility>blocks enemy projectiles</style> for 3s and moves with you.");
-            Barrier.icon = ShieldIcon();   // reuse the Engineer's bubble shield icon
+            Barrier.icon = Plugin.IconOf("RoR2/Base/Engi/EngiBodyPlaceBubbleShield.asset");   // reuse the Engineer's bubble shield icon
             Plugin.AddVariant(mage, loc.utility, Barrier);
 
             BuildBarrier();
@@ -93,9 +93,7 @@ namespace SkillPack
         // follows the Artificer (attached to her body) instead of staying where it was dropped.
         static void BuildBarrier()
         {
-            GameObject src = null;
-            try { src = UnityEngine.AddressableAssets.Addressables.LoadAssetAsync<GameObject>("RoR2/Base/Engi/EngiBubbleShield.prefab").WaitForCompletion(); } catch { }
-            if (!src) try { src = LegacyResourcesAPI.Load<GameObject>("Prefabs/NetworkedObjects/EngiBubbleShield"); } catch { }
+            var src = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiBubbleShield.prefab");
             if (!src) { Plugin.Log.LogError("Engineer bubble shield prefab not found, Xi Barrier has no barrier."); return; }
 
             BarrierPrefab = PrefabAPI.InstantiateClone(src, "XiBarrier", true);
@@ -124,12 +122,12 @@ namespace SkillPack
 
         static void BuildBolt()
         {
-            GameObject src = null;
-            try { src = UnityEngine.AddressableAssets.Addressables.LoadAssetAsync<GameObject>("RoR2/Base/Mage/MageLightningboltBasic.prefab").WaitForCompletion(); } catch { }
-            if (!src) try { src = LegacyResourcesAPI.Load<GameObject>("Prefabs/Projectiles/MageLightningboltBasic"); } catch { }
+            var src = Plugin.Load<GameObject>("RoR2/Base/Mage/MageLightningboltBasic.prefab");
             if (!src) { Plugin.Log.LogError("Artificer lightning bolt projectile not found, Xi Bolt has no projectile."); return; }
 
             BoltProjectile = PrefabAPI.InstantiateClone(src, "XiBolt", true);
+            var pc = BoltProjectile.GetComponent<ProjectileController>();
+            if (pc && !pc.ghostPrefab) pc.ghostPrefab = Plugin.Load<GameObject>("RoR2/Base/Mage/MageLightningboltGhost.prefab");
             var simple = BoltProjectile.GetComponent<ProjectileSimple>();
             if (simple) simple.desiredForwardSpeed = BoltSpeed;   // faster than the stock bolt
             BoltProjectile.AddComponent<XiBoltMarker>();   // lets the hit event recognise Xi Bolt hits
@@ -150,7 +148,7 @@ namespace SkillPack
             duration = XiSkills.BoltInterval / attackSpeedStat;
             StartAimMode(2f, false);
             PlayAnimation("Gesture, Additive", "FireGauntlet", "FireGauntlet.playbackRate", duration);
-            var flash = LegacyResourcesAPI.Load<GameObject>("Prefabs/Effects/MuzzleFlashes/MuzzleflashMageLightning");
+            var flash = Plugin.Load<GameObject>("RoR2/Base/Mage/MuzzleflashMageLightning.prefab");
             if (flash) EffectManager.SimpleMuzzleFlash(flash, gameObject, "MuzzleLeft", false);
             if (isAuthority && XiSkills.BoltProjectile)
             {
@@ -180,7 +178,7 @@ namespace SkillPack
         public override void OnEnter()
         {
             base.OnEnter();
-            tracer = LegacyResourcesAPI.Load<GameObject>("Prefabs/Effects/Tracers/TracerMageLightningLaser");
+            tracer = Plugin.Load<GameObject>("RoR2/Base/Common/VFX/TracerNoSmoke.prefab");
             PlayAnimation("Gesture, Override", "Flamethrower", "Flamethrower.playbackRate", XiSkills.BeamBaseTime);
         }
 

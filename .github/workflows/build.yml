@@ -11,11 +11,11 @@ jobs:
         with: { dotnet-version: '8.0.x' }
       - run: dotnet build SkillPack/SkillPack.csproj -c Release
       - uses: actions/upload-artifact@v4
-        with: { name: SkillPack, path: SkillPack/bin/Release/netstandard2.1/SkillPack.dll }
+        with: { name: SkillPack, path: SkillPack/bin/Release/netstandard2.1/KasaisRainSkillPack.dll }
       - name: Publish built mod into dist/
         run: |
-          mkdir -p dist/BepInEx/plugins
-          cp SkillPack/bin/Release/netstandard2.1/SkillPack.dll dist/BepInEx/plugins/
+          mkdir -p dist/BepInEx/plugins/KasaisRain
+          cp SkillPack/bin/Release/netstandard2.1/KasaisRainSkillPack.dll dist/BepInEx/plugins/KasaisRain/
           (cd dist && zip -qr SkillPack-mod.zip BepInEx)
           git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
           git add dist/SkillPack-mod.zip

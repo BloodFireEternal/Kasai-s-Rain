@@ -35,11 +35,7 @@ namespace SkillPack
 
             // Reuse the Laser Glaive icon (her alt primary); fall back to her first secondary icon.
             var loc = huntress.GetComponent<SkillLocator>();
-            Sprite icon = null;
-            foreach (var v in loc.primary.skillFamily.variants)
-                if (v.skillDef && v.skillDef.skillName.ToLower().Contains("glaive")) icon = v.skillDef.icon;
-            if (!icon && loc.secondary.skillFamily.variants.Length > 0) icon = loc.secondary.skillFamily.variants[0].skillDef.icon;
-            Def.icon = icon;
+            Def.icon = Plugin.IconOf("RoR2/Base/Huntress/HuntressBodyGlaive.asset");
 
             Plugin.AddVariant(huntress, loc.secondary, Def);
             BuildProjectile();
@@ -47,10 +43,10 @@ namespace SkillPack
 
         static void BuildProjectile()
         {
-            GameObject src = null;
-            try { src = UnityEngine.AddressableAssets.Addressables.LoadAssetAsync<GameObject>("RoR2/Base/Huntress/HuntressGlaive.prefab").WaitForCompletion(); } catch { }
-            if (!src) try { src = LegacyResourcesAPI.Load<GameObject>("Prefabs/Projectiles/HuntressGlaive"); } catch { }
-            if (!src) { Plugin.Log.LogError("Laser Glaive projectile not found, Sever has no projectile."); return; }
+            // The Laser Glaive is an orb, not a projectile, so there is no glaive projectile to clone. Use Commando's
+            // piercing FMJ projectile (it already has the hitbox + overlap attack) and give it the glaive's own visual.
+            var src = Plugin.Load<GameObject>("RoR2/Base/Commando/FMJRamping.prefab");
+            if (!src) { Plugin.Log.LogError("FMJ projectile not found, Sever has no projectile."); return; }
 
             Projectile = PrefabAPI.InstantiateClone(src, "SeverGlaive", true);
 
@@ -65,12 +61,22 @@ namespace SkillPack
             }
 
             var pc = Projectile.GetComponent<ProjectileController>();
-            if (pc && pc.ghostPrefab)
+            var visual = Plugin.Load<GameObject>("RoR2/Base/Huntress/HuntressGlaiveOrbEffect.prefab");
+            if (pc && visual)
             {
-                var ghost = PrefabAPI.InstantiateClone(pc.ghostPrefab, "SeverGlaiveGhost", false);
+                var ghost = PrefabAPI.InstantiateClone(visual, "SeverGlaiveGhost", false);
+                // It is an effect prefab; turn it into a projectile ghost.
+                foreach (var mb in ghost.GetComponentsInChildren<MonoBehaviour>(true))
+                {
+                    string n = mb ? mb.GetType().Name : "";
+                    if (n == "OrbEffect" || n == "EffectComponent" || n == "VFXAttributes" || n == "DestroyOnTimer" || n == "ShakeEmitter")
+                        Object.DestroyImmediate(mb);
+                }
+                if (!ghost.GetComponent<ProjectileGhostController>()) ghost.AddComponent<ProjectileGhostController>();
                 ghost.transform.localScale *= Scale;
                 pc.ghostPrefab = ghost;
             }
+            else Plugin.Log.LogError("Sever: Laser Glaive visual not found.");
             Projectile.transform.localScale *= Scale;
 
             var overlap = Projectile.GetComponent<ProjectileOverlapAttack>();
