@@ -137,8 +137,28 @@ namespace SkillPack
 
     public class XiBoltMarker : MonoBehaviour { }
 
-    // Same cast animation and muzzle flash as the Artificer's own bolt.
-    public class XiBoltState : BaseState
+    // Plays a base-game animation only if the Artificer's animator really has that state, trying each layer in turn.
+    public abstract class XiStateBase : BaseState
+    {
+        protected bool Play(string state, string rateParam, float duration, params string[] layers)
+        {
+            var a = GetModelAnimator();
+            if (!a) return false;
+            foreach (var layer in layers)
+            {
+                int li = a.GetLayerIndex(layer);
+                if (li < 0 || !a.HasState(li, Animator.StringToHash(state))) continue;
+                bool hasRate = false;
+                foreach (var p in a.parameters) if (p.name == rateParam) hasRate = true;
+                if (hasRate) PlayAnimation(layer, state, rateParam, duration); else PlayAnimation(layer, state);
+                return true;
+            }
+            return false;
+        }
+    }
+
+    // Same cast animation as the Artificer's own bolt; muzzle flash and projectile are the Alpha Construct's.
+    public class XiBoltState : XiStateBase
     {
         float duration;
 
@@ -147,7 +167,7 @@ namespace SkillPack
             base.OnEnter();
             duration = XiSkills.BoltInterval / attackSpeedStat;
             StartAimMode(2f, false);
-            PlayAnimation("Gesture, Additive", "FireGauntlet", "FireGauntlet.playbackRate", duration);
+            Play("FireGauntlet", "FireGauntlet.playbackRate", duration, "Gesture, Additive", "Gesture, Override");
             var flash = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/MuzzleflashMinorConstruct.prefab");
             if (flash) EffectManager.SimpleMuzzleFlash(flash, gameObject, "MuzzleLeft", false);
             if (isAuthority && XiSkills.BoltProjectile)
@@ -168,44 +188,67 @@ namespace SkillPack
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
     }
 
-    // Channeled beam: hold the button, a hitscan beam ticks every 0.1s. Uses her lightning tracer and the
-    // flamethrower channel animation.
-    public class XiBeamState : BaseState
+    // Channeled beam: hold the button, a hitscan beam ticks every 0.1s. Visuals are the Xi Construct's own: its
+    // laser (shrunk) as the charge glow at the hand, and its beam material drawn as a real line out to the target.
+    public class XiBeamState : XiStateBase
     {
         float tickTimer, drainTimer;
-        GameObject tracer, laserVisual;
+        GameObject chargeGlow, beamObject;
+        LineRenderer line;
+        bool loopStarted;
 
         public override void OnEnter()
         {
             base.OnEnter();
-            tracer = Plugin.Load<GameObject>("RoR2/Base/Common/VFX/TracerNoSmoke.prefab");
-            PlayAnimation("Gesture, Override", "Flamethrower", "Flamethrower.playbackRate", XiSkills.BeamBaseTime);
+            Play("PrepFlamethrower", "PrepFlamethrower.playbackRate", 0.25f, "Gesture, Additive", "Gesture, Override");
             try
             {
-                var laser = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/LaserMajorConstruct.prefab");
+                var glow = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/LaserMajorConstruct.prefab");
                 var muzzle = FindModelChild("MuzzleRight");
-                if (laser && muzzle) { laserVisual = Object.Instantiate(laser, muzzle.position, muzzle.rotation); }
+                if (glow && muzzle)
+                {
+                    chargeGlow = Object.Instantiate(glow, muzzle.position, muzzle.rotation, muzzle);
+                    chargeGlow.transform.localScale = Vector3.one * 0.12f;   // much smaller charge effect
+                }
             }
-            catch (System.Exception e) { Plugin.Log.LogWarning("Xi Beam laser visual failed: " + e.Message); }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Xi Beam charge glow failed: " + e.Message); }
+
+            beamObject = new GameObject("XiBeamLine");
+            line = beamObject.AddComponent<LineRenderer>();
+            line.positionCount = 2;
+            line.useWorldSpace = true;
+            line.widthMultiplier = 0.45f;
+            line.numCapVertices = 4;
+            line.textureMode = LineTextureMode.Stretch;
+            var mat = Plugin.Load<Material>("RoR2/DLC1/MajorAndMinorConstruct/matMajorConstructBeam.mat");
+            if (mat) line.sharedMaterial = mat;
+            line.startColor = line.endColor = new Color(1f, 0.85f, 0.15f, 1f);
+            line.enabled = false;
         }
 
         public override void FixedUpdate()
         {
             base.FixedUpdate();
             StartAimMode(0.5f, false);
-            if (laserVisual)
+
+            if (!loopStarted && fixedAge >= 0.25f)
             {
-                var muzzle = FindModelChild("MuzzleRight");
-                Ray r = GetAimRay();
-                laserVisual.transform.position = muzzle ? muzzle.position : r.origin;
-                laserVisual.transform.rotation = Util.QuaternionSafeLookRotation(r.direction);
+                loopStarted = true;
+                Play("Flamethrower", "Flamethrower.playbackRate", XiSkills.BeamBaseTime, "Gesture, Additive", "Gesture, Override");
             }
+
+            Ray aim = GetAimRay();
+            var muzzleT = FindModelChild("MuzzleRight");
+            Vector3 start = muzzleT ? muzzleT.position : aim.origin;
+            Vector3 end = aim.origin + aim.direction * XiSkills.BeamRange;
+            int mask = LayerIndex.world.mask | LayerIndex.entityPrecise.mask;
+            if (Physics.Raycast(aim.origin, aim.direction, out var hit, XiSkills.BeamRange, mask, QueryTriggerInteraction.Ignore)) end = hit.point;
+            if (line) { line.enabled = true; line.SetPosition(0, start); line.SetPosition(1, end); }
 
             tickTimer -= Time.fixedDeltaTime;
             if (tickTimer <= 0f && isAuthority)
             {
                 tickTimer += XiSkills.BeamTick / attackSpeedStat;
-                Ray aim = GetAimRay();
                 new BulletAttack
                 {
                     owner = gameObject, weapon = gameObject,
@@ -217,7 +260,7 @@ namespace SkillPack
                     maxDistance = XiSkills.BeamRange,
                     radius = 0.4f, smartCollision = true,
                     muzzleName = "MuzzleRight",
-                    tracerEffectPrefab = tracer,
+                    hitEffectPrefab = Plugin.Load<GameObject>("RoR2/Base/Mage/OmniImpactVFXLightningMage.prefab"),
                     damageType = DamageType.Generic
                 }.Fire();
             }
@@ -233,7 +276,6 @@ namespace SkillPack
                 {
                     drainTimer += XiSkills.ArmorPerStack / XiSkills.BeamArmorPerSecond;
                     if (characterBody.GetBuffCount(XiSkills.ArmorBuff) <= 0) { outer.SetNextStateToMain(); return; }
-                    // Buffs are server-owned; ask the server to remove the oldest stack.
                     if (NetworkServer.active) characterBody.RemoveOldestTimedBuff(XiSkills.ArmorBuff);
                     else new XiDrainMessage(gameObject).Send(R2API.Networking.NetworkDestination.Server);
                 }
@@ -242,8 +284,10 @@ namespace SkillPack
 
         public override void OnExit()
         {
-            PlayCrossfade("Gesture, Override", "BufferEmpty", 0.2f);
-            if (laserVisual) Object.Destroy(laserVisual);
+            if (!Play("ExitFlamethrower", "ExitFlamethrower.playbackRate", 0.2f, "Gesture, Additive", "Gesture, Override"))
+                PlayCrossfade("Gesture, Override", "BufferEmpty", 0.2f);
+            if (chargeGlow) Object.Destroy(chargeGlow);
+            if (beamObject) Object.Destroy(beamObject);
             base.OnExit();
         }
 
@@ -268,12 +312,14 @@ namespace SkillPack
     }
 
     // Server spawns the shield attached to the Artificer's body, on the Artificer's team.
-    public class XiBarrierState : BaseState
+    public class XiBarrierState : XiStateBase
     {
         public override void OnEnter()
         {
             base.OnEnter();
-            PlayAnimation("Gesture, Additive", "FireGauntlet", "FireGauntlet.playbackRate", 0.4f);
+            // Hands-up pose if her animator has it, otherwise the same cast pose as her bolt.
+            if (!Play("HoldGauntletsUp", "FireGauntlet.playbackRate", 0.6f, "Gesture, Additive", "Gesture, Override"))
+                Play("FireGauntlet", "FireGauntlet.playbackRate", 0.6f, "Gesture, Additive", "Gesture, Override");
             if (NetworkServer.active && XiSkills.BarrierPrefab)
             {
                 var go = Object.Instantiate(XiSkills.BarrierPrefab, characterBody.corePosition, Quaternion.identity);

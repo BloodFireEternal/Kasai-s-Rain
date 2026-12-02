@@ -5,6 +5,7 @@ using RoR2.Skills;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Networking;
+using R2API.Networking.Interfaces;
 
 namespace SkillPack
 {
@@ -70,6 +71,8 @@ namespace SkillPack
             if (!src) { Plugin.Log.LogError("Hacking Beacon pod prefab not found, Mining Pod has no pod."); return; }
 
             PodPrefab = PrefabAPI.InstantiateClone(src, "MiningPod", true);
+            PodPrefab.AddComponent<PodTimerLabel>();
+            R2API.Networking.NetworkingAPI.RegisterMessageType<PodTimerMessage>();
 
             // Keep the pod's own drop/landing states; replace only what it does once it has landed.
             foreach (var esm in PodPrefab.GetComponents<EntityStateMachine>())
@@ -78,7 +81,16 @@ namespace SkillPack
             ContentAddition.AddEntityState(typeof(PodDigState), out _);
         }
 
-        public static SpawnCard PickCard() => Plugin.Load<SpawnCard>(ChestCards[Random.Range(0, ChestCards.Length)]);
+        public static int PickIndex() => Random.Range(0, ChestCards.Length);
+        public static SpawnCard CardAt(int i) => Plugin.Load<SpawnCard>(ChestCards[Mathf.Clamp(i, 0, ChestCards.Length - 1)]);
+
+        // The chest's in-game name, for the timer above the pod.
+        public static string ChestName(int i)
+        {
+            var card = CardAt(i);
+            var pi = card && card.prefab ? card.prefab.GetComponent<PurchaseInteraction>() : null;
+            return pi ? Language.GetString(pi.displayNameToken) : "Chest";
+        }
 
         // Dig time scales with the chest's base cost, like the Hacking Beacon's speed does.
         public static float DigTime(SpawnCard card) => card ? BaseDigTime * Mathf.Max(1f, card.directorCreditCost / 25f) : BaseDigTime;
@@ -132,25 +144,93 @@ namespace SkillPack
         }
     }
 
+    // Sent from the server a few times a second so every player sees the pod's dig timer.
+    public class PodTimerMessage : INetMessage
+    {
+        NetworkInstanceId netId; float left; int chestIdx; int number;
+        public PodTimerMessage() { }
+        public PodTimerMessage(NetworkInstanceId id, float left, int chestIdx, int number)
+        { netId = id; this.left = left; this.chestIdx = chestIdx; this.number = number; }
+        public void Serialize(NetworkWriter w) { w.Write(netId); w.Write(left); w.Write(chestIdx); w.Write(number); }
+        public void Deserialize(NetworkReader r) { netId = r.ReadNetworkId(); left = r.ReadSingle(); chestIdx = r.ReadInt32(); number = r.ReadInt32(); }
+        public void OnReceived() { if (!NetworkServer.active) Apply(); }   // the host already applied it when sending
+        public void Apply()
+        {
+            var obj = Util.FindNetworkObject(netId);
+            var label = obj ? obj.GetComponent<PodTimerLabel>() : null;
+            if (label) label.Set(MiningPodSkill.ChestName(chestIdx) + "  (" + number + "/" + MiningPodSkill.Chests + ")\n" + left.ToString("0") + "s");
+        }
+    }
+
+    // A floating label over the pod, always facing the camera: which chest is coming up and the seconds left.
+    public class PodTimerLabel : MonoBehaviour
+    {
+        TextMesh text;
+
+        void Awake()
+        {
+            var go = new GameObject("PodTimerText");
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = new Vector3(0f, 4f, 0f);
+            text = go.AddComponent<TextMesh>();
+            Font font = null;
+            try { font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } catch { }
+            if (!font) try { font = Resources.GetBuiltinResource<Font>("Arial.ttf"); } catch { }
+            if (font) { text.font = font; go.GetComponent<MeshRenderer>().sharedMaterial = font.material; }
+            text.anchor = TextAnchor.MiddleCenter;
+            text.alignment = TextAlignment.Center;
+            text.fontSize = 64;
+            text.characterSize = 0.12f;
+            text.color = new Color(1f, 0.9f, 0.4f);
+            text.text = "";
+        }
+
+        public void Set(string s) { if (text) text.text = s; }
+
+        void LateUpdate()
+        {
+            var cam = Camera.main;
+            if (cam && text) text.transform.rotation = cam.transform.rotation;   // billboard
+        }
+    }
+
     // Server-side: digs 2 chests one after the other. Digging slows for each enemy near the pod.
     public class PodDigState : BaseState
     {
         float progress;      // seconds of full-speed digging done on the current chest
         int dug;
-        SpawnCard current;   // the chest being dug up now, chosen up front so its cost sets the dig time
+        int currentIdx = -1; // the chest being dug up now, chosen up front so its cost sets the dig time
+        SpawnCard current;
+        float sendTimer;
 
         public override void FixedUpdate()
         {
             base.FixedUpdate();
             if (!NetworkServer.active) return;
 
-            if (!current) current = MiningPodSkill.PickCard();
-            progress += Time.fixedDeltaTime * DigSpeed();
+            if (!current) { currentIdx = MiningPodSkill.PickIndex(); current = MiningPodSkill.CardAt(currentIdx); }
+            float speed = DigSpeed();
+            progress += Time.fixedDeltaTime * speed;
+
+            // Tell every player's screen which chest is being dug and how long is left at the current speed.
+            sendTimer -= Time.fixedDeltaTime;
+            if (sendTimer <= 0f)
+            {
+                sendTimer = 0.25f;
+                float left = Mathf.Max(0f, (MiningPodSkill.DigTime(current) - progress) / speed);
+                var id = GetComponent<NetworkIdentity>();
+                if (id)
+                {
+                    var msg = new PodTimerMessage(id.netId, left, currentIdx, dug + 1);
+                    msg.Apply();   // this machine
+                    msg.Send(R2API.Networking.NetworkDestination.Clients);
+                }
+            }
             if (progress >= MiningPodSkill.DigTime(current))
             {
                 progress = 0f;
                 MiningPodSkill.SpawnChest(transform, current);
-                current = null;
+                current = null; currentIdx = -1;
                 if (++dug >= MiningPodSkill.Chests) Destroy(gameObject);   // pod is spent
             }
         }
