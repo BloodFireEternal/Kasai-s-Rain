@@ -134,10 +134,27 @@ namespace SkillPack
         const float WalkSpeed = 16f, Arrive = 0.25f;
 
         // The slot position, dropped onto the ground so the mini never hovers.
+        float lift = -1f;
+
+        // How far the body's origin sits above its lowest point, so the base rests on the ground instead of sinking into it.
+        float Lift()
+        {
+            if (lift >= 0f) return lift;
+            lift = 0.5f;
+            var cap = GetComponent<CapsuleCollider>();
+            var box = GetComponent<BoxCollider>();
+            var body = GetComponent<CharacterBody>();
+            if (cap) lift = Mathf.Max(0f, (cap.height * 0.5f - cap.center.y) * transform.lossyScale.y);
+            else if (box) lift = Mathf.Max(0f, (box.size.y * 0.5f - box.center.y) * transform.lossyScale.y);
+            else if (body) lift = body.radius;
+            Plugin.Log.LogInfo("Swarm mini ground lift: " + lift.ToString("0.00") + "m");
+            return lift;
+        }
+
         Vector3 Grounded(Vector3 p)
         {
             if (Physics.Raycast(p + Vector3.up * 6f, Vector3.down, out var hit, 40f, LayerIndex.world.mask, QueryTriggerInteraction.Ignore))
-                return hit.point;
+                return hit.point + Vector3.up * Lift();
             return p;
         }
 
