@@ -19,7 +19,7 @@ namespace SkillPack
             if (XiSkills.Bolt) XiSkills.Bolt.icon = RecolorSprite(XiSkills.Bolt.icon);
             if (XiSkills.Beam) XiSkills.Beam.icon = RecolorSprite(XiSkills.Beam.icon);
             if (XiSkills.Barrier) XiSkills.Barrier.icon = RecolorSprite(XiSkills.Barrier.icon);
-            if (XiSkills.BarrierPrefab) RecolorShield(XiSkills.BarrierPrefab);
+            
         }
 
         // Move a color's hue to yellow, keeping its brightness; greys stay grey.

@@ -16,7 +16,7 @@ namespace SkillPack
     {
         public static SkillDef Bolt, Beam, Barrier;
         public static GameObject BarrierPrefab;
-        public const float BarrierDuration = 5f, BarrierCooldown = 10f, BarrierScale = 3f;
+        public const float BarrierDuration = 5f, BarrierCooldown = 10f, BarrierRadius = 3f * 7f;   // 3x the Engineer bubble's ~7m radius
         public static bool BarrierRegistered;
         public static int BoltShots;
         public static GameObject BoltProjectile;
@@ -48,7 +48,7 @@ namespace SkillPack
             Plugin.AddVariant(mage, loc.special, Beam);
 
             Barrier = Plugin.MakeSkill("MageXiBarrier", typeof(XiBarrierState), "Weapon", BarrierCooldown, "Xi Barrier",
-                "Create a huge bubble (3x the Engineer's) around you that <style=cIsUtility>completely blocks enemy projectiles</style> for 5s and moves with you.");
+                "Surround yourself with a huge barrier (3x the Engineer's bubble) that <style=cIsUtility>completely blocks enemy projectiles</style> for 5s and moves with you.");
             Barrier.icon = Plugin.IconOf("RoR2/Base/Engi/EngiBodyPlaceBubbleShield.asset");   // reuse the Engineer's bubble shield icon
             Plugin.AddVariant(mage, loc.utility, Barrier);
 
@@ -76,14 +76,30 @@ namespace SkillPack
         // follows the Artificer (attached to her body) instead of staying where it was dropped.
         static void BuildBarrier()
         {
+            // Start from the Engineer's bubble only for its networked, body-anchored shell; its look is removed.
             var src = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiBubbleShield.prefab");
             if (!src) { Plugin.Log.LogError("Engineer bubble shield prefab not found, Xi Barrier has no barrier."); return; }
 
-            BarrierPrefab = PrefabAPI.InstantiateClone(src, "XiBarrier", true);   // the Engineer's own bubble, unchanged
+            BarrierPrefab = PrefabAPI.InstantiateClone(src, "XiBarrier", true);
+            foreach (var r in BarrierPrefab.GetComponentsInChildren<Renderer>(true)) Object.Destroy(r);
+            foreach (var ps in BarrierPrefab.GetComponentsInChildren<ParticleSystem>(true)) Object.Destroy(ps);
+            foreach (var l in BarrierPrefab.GetComponentsInChildren<Light>(true)) Object.Destroy(l);
             if (!BarrierPrefab.GetComponent<NetworkedBodyAttachment>()) BarrierPrefab.AddComponent<NetworkedBodyAttachment>();
             var timer = BarrierPrefab.GetComponent<DestroyOnTimer>() ?? BarrierPrefab.AddComponent<DestroyOnTimer>();
             timer.duration = BarrierDuration;
-            BarrierPrefab.transform.localScale *= BarrierScale;   // 3x as large; the projectile-deleting collider scales with it
+
+            // Look: a sphere wearing the barrier buff's own material, in Xi yellow.
+            var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Object.Destroy(sphere.GetComponent<Collider>());
+            sphere.name = "XiBarrierVisual";
+            sphere.transform.SetParent(BarrierPrefab.transform, false);
+            sphere.transform.localScale = Vector3.one * (BarrierRadius * 2f);
+            var mat = Plugin.Load<Material>("RoR2/Base/BarrierOnKill/matBarrier.mat");
+            var mr = sphere.GetComponent<MeshRenderer>();
+            if (mat) { var m = new Material(mat); foreach (var p in new[] { "_TintColor", "_Color" }) if (m.HasProperty(p)) m.SetColor(p, XiColor.Shift(m.GetColor(p))); mr.sharedMaterial = m; }
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            BarrierPrefab.AddComponent<XiProjectileBlocker>().radius = BarrierRadius;
         }
 
         // Reuse an existing skill's icon: the first variant whose name contains any hint; if none matches, the variant at fallbackIndex.
@@ -324,6 +340,25 @@ namespace SkillPack
             var obj = Util.FindNetworkObject(netId);
             var body = obj ? obj.GetComponent<CharacterBody>() : null;
             if (body && body.healthComponent) { var hc = body.healthComponent; hc.SetBarrier(Mathf.Max(0f, hc.barrier - hc.fullCombinedHealth * XiSkills.BeamBarrierPerSecond * 0.5f)); }
+        }
+    }
+
+    // Destroys every enemy projectile that enters the barrier (server-side), and nothing else.
+    public class XiProjectileBlocker : MonoBehaviour
+    {
+        public float radius = 20f;
+        void FixedUpdate()
+        {
+            if (!NetworkServer.active) return;
+            var team = GetComponent<TeamFilter>();
+            foreach (var c in Physics.OverlapSphere(transform.position, radius, LayerIndex.projectile.mask, QueryTriggerInteraction.Collide))
+            {
+                var pc = c.GetComponentInParent<RoR2.Projectile.ProjectileController>();
+                if (!pc) continue;
+                var ptf = pc.GetComponent<TeamFilter>();
+                if (team && ptf && ptf.teamIndex == team.teamIndex) continue;   // allied projectiles pass
+                Object.Destroy(pc.gameObject);
+            }
         }
     }
 
