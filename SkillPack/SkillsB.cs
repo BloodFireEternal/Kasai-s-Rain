@@ -367,6 +367,16 @@ namespace SkillPack
                 foreach (var b in new List<CharacterBody>(CharacterBody.readOnlyInstancesList))
                     if (b && Vector3.Distance(b.corePosition, c) <= 12f) { b.AddTimedBuff(RoR2Content.Buffs.Cloak, 1f); inside.Add(b); }
                 zone.Mark(inside);
+                // nothing inside can be targeted: drop any lock-on an enemy already has on a body in the zone
+                try
+                {
+                    foreach (var ai in Object.FindObjectsOfType<RoR2.CharacterAI.BaseAI>())
+                    {
+                        var cur = ai.currentEnemy;
+                        if (cur != null && cur.characterBody && inside.Contains(cur.characterBody)) { cur.Reset(); ai.enemyAttention = 0f; }
+                    }
+                }
+                catch { }
                 t += 0.2f; fx -= 0.2f;
                 yield return new WaitForSeconds(0.2f);
             }
