@@ -8,18 +8,18 @@ using UnityEngine.Networking;
 
 namespace SkillPack
 {
-    // Engineer secondary alt "Salvage": hack a broken drone or turret (the ones that sit around stages) with a progress bar,
+    // Engineer secondary alt "ReWire": hack a broken drone or turret (the ones that sit around stages) with a progress bar,
     // turning it into a free, temporary turret that does not count towards the turret limit and slowly breaks down.
-    public static class SalvageKit
+    public static class ReWireKit
     {
-        public const float HackTime = 5f, Range = 35f, Lifetime = 30f;
+        public const float HackTime = 5f, Range = 15f, Lifetime = 30f;
 
         public static void Register()
         {
-            Kit.Reg("RoR2/Base/Engi/EngiBody.prefab", "secondary", "EngiSalvage", "Salvage",
-                "Aim at a <style=cIsUtility>broken drone or turret</style> and <style=cIsUtility>hold</style> to hack it with a progress bar. " +
-                "It becomes a free turret for 30s that <style=cIsUtility>does not count towards your turret limit</style> and slowly breaks down.",
-                typeof(SalvageState), 4f, "RoR2/Base/Captain/CallSupplyDropHacking.asset", "Weapon", false, true);
+            Kit.Reg("RoR2/Base/Engi/EngiBody.prefab", "secondary", "EngiReWire", "ReWire",
+                "Aim at a <style=cIsUtility>broken drone or turret</style> and <style=cIsUtility>hold</style> to hack it with a progress bar; you must <style=cIsUtility>stay near it</style>. " +
+                "It comes back to life for <style=cIsUtility>30s</style> without counting towards your turret limit, then <style=cIsHealth>shuts off</style> and needs money or another hack. Hacks take 30s to recharge.",
+                typeof(ReWireState), 30f, "RoR2/Base/Captain/CallSupplyDropHacking.asset", "Weapon", false, true);
             SkillOps.Add("salvage", (o, a, b, f1, f2, t) => Complete(o, a));
         }
 
@@ -39,6 +39,8 @@ namespace SkillPack
             var prefab = smb ? smb.masterPrefab : null;
             Vector3 at = best.transform.position + Vector3.up * 0.6f;
             if (!prefab) return;
+            string brokenName = best.gameObject.name.Replace("(Clone)", "").Trim();
+            Quaternion brokenRot = best.transform.rotation;
             Kit.Fx("RoR2/Base/Drones/BrokenDroneVFX.prefab", at, 1.5f);
             NetworkServer.Destroy(best.gameObject);
             var master = new MasterSummon
@@ -46,26 +48,26 @@ namespace SkillPack
                 masterPrefab = prefab, position = at, rotation = Quaternion.identity, summonerBodyObject = owner,
                 ignoreTeamMemberLimit = true      // and it is never registered as a deployable, so it never counts towards the turret cap
             }.Perform();
-            if (master) Plugin.Instance.StartCoroutine(Decay(master));
+            if (master) Plugin.Instance.StartCoroutine(ShutOff(master, brokenName, at, brokenRot));
         }
 
-        static IEnumerator Decay(CharacterMaster master)
+        // After 30s the unit shuts off and becomes a broken drone/turret again: it needs money or another hack.
+        static IEnumerator ShutOff(CharacterMaster master, string brokenName, Vector3 at, Quaternion rot)
         {
-            yield return new WaitForSeconds(0.3f);
             float t = 0f;
-            while (t < Lifetime && master)
+            while (t < Lifetime && master && master.GetBody() != null) { t += 0.5f; yield return new WaitForSeconds(0.5f); }
+            if (!master) yield break;
+            var body = master.GetBody();
+            if (body) at = body.footPosition + Vector3.up * 0.2f;
+            if (body) master.TrueKill();
+            var brokenPrefab = Plugin.Load<GameObject>("RoR2/Base/Drones/" + brokenName + ".prefab");
+            if (brokenPrefab)
             {
-                var body = master.GetBody();
-                if (!body || !body.healthComponent || !body.healthComponent.alive) yield break;
-                body.healthComponent.TakeDamage(new DamageInfo
-                {
-                    damage = body.healthComponent.fullCombinedHealth / (Lifetime / 0.5f) + 0.01f, position = body.corePosition,
-                    damageType = DamageType.BypassArmor | DamageType.BypassBlock | DamageType.BypassOneShotProtection, procCoefficient = 0f
-                });
-                t += 0.5f;
-                yield return new WaitForSeconds(0.5f);
+                var go = Object.Instantiate(brokenPrefab, at, rot);
+                NetworkServer.Spawn(go);
+                Kit.Fx("RoR2/Base/Drones/BrokenDroneVFX.prefab", at, 1.2f);
             }
-            if (master && master.GetBody()) master.TrueKill();
+            else Plugin.Log.LogWarning("ReWire: no broken prefab named " + brokenName);
         }
     }
 
@@ -105,7 +107,7 @@ namespace SkillPack
         }
     }
 
-    public class SalvageState : KState
+    public class ReWireState : KState
     {
         PurchaseInteraction target; WorldHackBar bar; float progress; bool done;
         public override void OnEnter()
@@ -117,14 +119,14 @@ namespace SkillPack
             float bestAngle = 20f;
             foreach (var p in InstanceTracker.GetInstancesList<PurchaseInteraction>())
             {
-                if (!SalvageKit.IsBroken(p)) continue;
+                if (!ReWireKit.IsBroken(p)) continue;
                 Vector3 to = p.transform.position - ray.origin;
-                if (to.magnitude > SalvageKit.Range) continue;
+                if (to.magnitude > ReWireKit.Range) continue;
                 float a = Vector3.Angle(ray.direction, to);
                 if (a < bestAngle) { bestAngle = a; target = p; }
             }
             if (!target) { Fail(); return; }
-            var go = new GameObject("SalvageBar");
+            var go = new GameObject("ReWireBar");
             bar = go.AddComponent<WorldHackBar>(); bar.target = target.transform;
             TryPlay(new[] { "Gesture, Override" }, new[] { "PlaceTurret" }, 0.4f);
         }
@@ -142,10 +144,10 @@ namespace SkillPack
             if (!isAuthority || done) return;
             StartAimMode(0.3f, false);
             if (!target || !target.available || !inputBank.skill2.down ||
-                Vector3.Distance(target.transform.position, characterBody.corePosition) > SalvageKit.Range) { Fail(); return; }
+                Vector3.Distance(target.transform.position, characterBody.corePosition) > ReWireKit.Range) { Fail(); return; }
             progress += Time.fixedDeltaTime;
-            if (bar) bar.fraction = progress / SalvageKit.HackTime;
-            if (progress >= SalvageKit.HackTime)
+            if (bar) bar.fraction = progress / ReWireKit.HackTime;
+            if (progress >= ReWireKit.HackTime)
             {
                 done = true;
                 Op("salvage", target.transform.position, Vector3.zero);
