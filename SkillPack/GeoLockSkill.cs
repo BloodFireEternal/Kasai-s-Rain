@@ -23,8 +23,29 @@ namespace SkillPack
         public const float LargeNeeds = 0.5f, BossNeeds = 1f;       // charge fraction required
         public const float DamageMin = 8.0f, DamageMax = 16.0f;      // 800% uncharged to 1600% fully charged
 
+        public static GameObject LaunchFx;
+
+        // Deep, dark Xi yellow.
+        static Color DarkYellow(Color c)
+        {
+            Color.RGBToHSV(c, out _, out _, out float v);
+            var o = Color.HSVToRGB(XiColor.Hue, 0.95f, Mathf.Clamp01(v * 0.65f + 0.03f));
+            o.a = c.a;
+            return o;
+        }
+
         public static void Register()
         {
+            Kit.Try("Geo-Lock launch fx", () =>
+            {
+                var src = Plugin.Load<GameObject>("RoR2/Base/RoboBallBoss/RoboBallBossDelayKnockupEffect.prefab");
+                if (!src) return;
+                LaunchFx = PrefabAPI.InstantiateClone(src, "GeoLockLaunchFx", false);
+                XiColor.RecolorObject(LaunchFx, DarkYellow);
+                foreach (var l in LaunchFx.GetComponentsInChildren<Light>(true)) l.color = DarkYellow(l.color);
+                if (LaunchFx.GetComponent<EffectComponent>()) ContentAddition.AddEffect(LaunchFx);
+                else { Plugin.Log.LogWarning("Geo-Lock launch fx has no EffectComponent, using stock."); LaunchFx = null; }
+            });
             var mage = Plugin.LoadBody("Prefabs/CharacterBodies/MageBody");
             if (!mage) { Plugin.Log.LogError("MageBody not found, Geo-Lock not added."); return; }
 
@@ -113,10 +134,9 @@ namespace SkillPack
                 });
                 locked++;
             }
-            // Slam like a Beetle Guard's ground slam.
-            var slam = Plugin.StaticOf<GameObject>("EntityStates.BeetleGuardMonster.GroundSlam", "slamEffectPrefab")
-                       ?? Plugin.Load<GameObject>("RoR2/Base/BeetleGuard/BeetleGuardGroundSlam.prefab");
-            if (slam) EffectManager.SpawnEffect(slam, new EffectData { origin = point, scale = radius / 5f }, true);
+            // The Alloy Worship Unit's ground knock-up burst, in dark Xi yellow, fitted to the zone.
+            var fx = LaunchFx ?? Plugin.Load<GameObject>("RoR2/Base/RoboBallBoss/RoboBallBossDelayKnockupEffect.prefab");
+            if (fx) EffectManager.SpawnEffect(fx, new EffectData { origin = point, scale = radius / 6f }, true);
             Plugin.Log.LogInfo("Geo-Lock cast: charge=" + charge.ToString("0.00") + " radius=" + radius.ToString("0.0") + " locked=" + locked);
         }
     }
