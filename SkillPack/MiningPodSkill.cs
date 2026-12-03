@@ -137,6 +137,12 @@ namespace SkillPack
                     NetworkServer.Spawn(spawned);
                 }
             }
+            if (spawned)
+            {
+                var fx = Plugin.StaticOf<GameObject>("EntityStates.CaptainSupplyDrop.HitGroundState", "effectPrefab")
+                         ?? Plugin.Load<GameObject>("RoR2/Base/Common/VFX/OmniExplosionVFX.prefab");
+                if (fx) EffectManager.SpawnEffect(fx, new EffectData { origin = spawned.transform.position, scale = 0.7f }, true);   // dig-up burst
+            }
             Plugin.Log.LogInfo("Mining Beacon chest " + card.name + " spawned=" + (spawned != null));
             return spawned;
         }
@@ -186,7 +192,7 @@ namespace SkillPack
         {
             var obj = Util.FindNetworkObject(netId);
             var label = obj ? obj.GetComponent<PodTimerLabel>() : null;
-            if (label) label.Fraction = fraction;
+            if (label) { if (fraction < 0f) { label.Spent = true; label.Fraction = 1f; } else label.Fraction = fraction; }
         }
     }
 
@@ -194,6 +200,34 @@ namespace SkillPack
     public class PodTimerLabel : MonoBehaviour
     {
         public float Fraction;
+        public bool Spent;
+        float shrink = 1f;
+        System.Collections.Generic.List<Transform> zone;
+        System.Collections.Generic.List<Vector3> zoneScale;
+
+        void FindZone()
+        {
+            zone = new System.Collections.Generic.List<Transform>();
+            zoneScale = new System.Collections.Generic.List<Vector3>();
+            foreach (var t in GetComponentsInChildren<Transform>(true))
+            {
+                string n = t.name.ToLower();
+                bool byName = n.Contains("radius") || n.Contains("circle") || n.Contains("indicator") || n.Contains("area") || n.Contains("range");
+                bool byMat = false;
+                var r = t.GetComponent<Renderer>();
+                if (r && r.sharedMaterial) { string mn = r.sharedMaterial.name.ToLower(); byMat = mn.Contains("radius") || mn.Contains("circle") || mn.Contains("indicator"); }
+                if (t != transform && (byName || byMat)) { zone.Add(t); zoneScale.Add(t.localScale); Plugin.Log.LogInfo("Mining Beacon zone part: " + t.name); }
+            }
+            if (zone.Count == 0) Plugin.Log.LogWarning("Mining Beacon: no zone/radius object found to shrink.");
+        }
+
+        void Update()
+        {
+            if (!Spent) return;
+            if (zone == null) FindZone();
+            shrink = Mathf.Max(0f, shrink - Time.deltaTime / 2f);   // shrinks to nothing over 2 seconds
+            for (int i = 0; i < zone.Count; i++) if (zone[i]) zone[i].localScale = zoneScale[i] * shrink;
+        }
     }
 
     // Server-side: digs 2 chests one after the other. Digging slows for each enemy near the pod.
@@ -204,6 +238,8 @@ namespace SkillPack
         int currentIdx = -1; // the chest being dug up now, chosen up front so its cost sets the dig time
         SpawnCard current;
         float sendTimer;
+        bool spent;
+        static System.Reflection.FieldInfo barField;
 
         public override bool shouldShowEnergy => true;   // the beacon's own bar, as every other beacon uses
 
@@ -217,13 +253,17 @@ namespace SkillPack
         {
             base.Update();
             var label = GetComponent<PodTimerLabel>();
-            if (label && energyIndicator) energyIndicator.fillAmount = label.Fraction;
+            if (!label) return;
+            if (barField == null) barField = typeof(EntityStates.CaptainSupplyDrop.BaseCaptainSupplyDropState).GetField("energyIndicator",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+            var bar = barField != null ? barField.GetValue(this) as UnityEngine.UI.Image : null;
+            if (bar) bar.fillAmount = label.Fraction;
         }
 
         public override void FixedUpdate()
         {
             base.FixedUpdate();
-            if (!NetworkServer.active) return;
+            if (!NetworkServer.active || spent) return;
 
             if (!current) { currentIdx = MiningPodSkill.PickIndex(); current = MiningPodSkill.CardAt(currentIdx); }
             float speed = DigSpeed();
@@ -247,7 +287,13 @@ namespace SkillPack
                 progress = 0f;
                 MiningPodSkill.SpawnChest(transform, current);
                 current = null; currentIdx = -1;
-                if (++dug >= MiningPodSkill.Chests) NetworkServer.Destroy(gameObject);   // beacon is spent
+                if (++dug >= MiningPodSkill.Chests)
+                {
+                    // Spent: it stays where it is, stops working, and its zone shrinks away.
+                    spent = true;
+                    var sid = GetComponent<NetworkIdentity>();
+                    if (sid) { var done = new PodTimerMessage(sid.netId, -1f); done.Apply(); done.Send(R2API.Networking.NetworkDestination.Clients); }
+                }
             }
         }
 
