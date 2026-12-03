@@ -15,7 +15,7 @@ Open assumptions: the turret's fire state scales with attack speed; the mini bod
 - Spins and hits everything it passes through every 0.2s for 120% damage. 6s cooldown from the throw.
 - Everything is reused from the base game: a scaled clone of the Laser Glaive projectile and ghost, her ThrowGlaive animation and sound, and the Laser Glaive icon.
 
-# Mining Pod (Captain, Beacon option)
+# Mining Beacon (Captain, Beacon option)
 - A beacon alongside Healing / Shocking / Equipment / Hacking, added to both beacon slots. Reuses the Hacking Beacon's pod and drop; once landed it digs instead of hacking. Uses an existing beacon icon.
 - Digs 2 chests one after the other (random from the normal chest set), at **normal price** (so a Hacking Beacon next to it can open them free: the dig-and-hack combo; two pods is the risky dig-and-dig).
 - Dig time scales with the chest's base cost, like the Hacking Beacon (whose hacking speed scales with the interactable's base gold cost): 10s for a small chest (placeholder base), longer for pricier ones.

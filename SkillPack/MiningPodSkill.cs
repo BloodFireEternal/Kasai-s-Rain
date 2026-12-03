@@ -30,7 +30,7 @@ namespace SkillPack
         public static void Register()
         {
             var captain = Plugin.LoadBody("Prefabs/CharacterBodies/CaptainBody");
-            if (!captain) { Plugin.Log.LogError("CaptainBody not found, Mining Pod not added."); return; }
+            if (!captain) { Plugin.Log.LogError("CaptainBody not found, Mining Beacon not added."); return; }
 
             // The beacon slots are the GenericSkills whose family holds the existing CallSupplyDrop* skills.
             var slots = new List<GenericSkill>();
@@ -40,13 +40,13 @@ namespace SkillPack
                     if (v.skillDef && v.skillDef.activationState.stateType != null
                         && v.skillDef.activationState.stateType.Name.StartsWith("CallSupplyDrop"))
                     { slots.Add(gs); template = template ?? v.skillDef; break; }
-            if (slots.Count == 0) { Plugin.Log.LogError("Captain beacon slots not found, Mining Pod not added."); return; }
+            if (slots.Count == 0) { Plugin.Log.LogError("Captain beacon slots not found, Mining Beacon not added."); return; }
 
-            Def = Plugin.MakeSkill("CaptainMiningPod", typeof(CallMiningPod), template.activationStateMachineName, 60f,
-                "Beacon: Mining Pod",
-                "Call down a pod that <style=cIsUtility>digs up 2 chests</style>, one after the other, at normal price. " +
+            Def = Plugin.MakeSkill("CaptainMiningBeacon", typeof(CallMiningPod), template.activationStateMachineName, 60f,
+                "Beacon: Mining Beacon",
+                "Call down a silver beacon that <style=cIsUtility>digs up 2 chests</style>, one after the other, at normal price. " +
                 "Digging <style=cIsDamage>slows with every nearby enemy</style>.");
-            Def.icon = Plugin.IconOf("RoR2/Base/Captain/CallSupplyDropHacking.asset") ?? template.icon;   // reuse an existing beacon icon
+            Def.icon = XiColor.RecolorSprite(Plugin.IconOf("RoR2/Base/Captain/CallSupplyDropHacking.asset") ?? template.icon, Silver);   // the Hacking Beacon icon in silver
             Def.isCombatSkill = false;
             foreach (var gs in slots) Plugin.AddVariant(captain, gs, Def);
 
@@ -61,17 +61,18 @@ namespace SkillPack
             if (t == null) { Plugin.Log.LogWarning("Hacking Beacon state not found, using a " + Radius + "m placeholder range."); return; }
             foreach (var f in t.GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
                 if (f.FieldType == typeof(float) && f.Name.ToLower().Contains("radius"))
-                { Radius = (float)f.GetValue(null); Plugin.Log.LogInfo("Mining Pod range read from " + f.Name + ": " + Radius + "m"); return; }
+                { Radius = (float)f.GetValue(null); Plugin.Log.LogInfo("Mining Beacon range read from " + f.Name + ": " + Radius + "m"); return; }
             Plugin.Log.LogWarning("Hacking Beacon range field not found, using a " + Radius + "m placeholder range.");
         }
 
         static void BuildPod()
         {
             var src = Plugin.Load<GameObject>("RoR2/Base/Captain/CaptainSupplyDrop, Hacking.prefab");
-            if (!src) { Plugin.Log.LogError("Hacking Beacon pod prefab not found, Mining Pod has no pod."); return; }
+            if (!src) { Plugin.Log.LogError("Hacking Beacon pod prefab not found, Mining Beacon has no pod."); return; }
 
-            PodPrefab = PrefabAPI.InstantiateClone(src, "MiningPod", true);
+            PodPrefab = PrefabAPI.InstantiateClone(src, "MiningBeacon", true);
             PodPrefab.AddComponent<PodTimerLabel>();
+            try { XiColor.RecolorObject(PodPrefab, Silver); } catch (System.Exception e) { Plugin.Log.LogError("Silver recolor failed: " + e); }
             R2API.Networking.NetworkingAPI.RegisterMessageType<PodTimerMessage>();
 
             // Keep the pod's own drop/landing states; replace only what it does once it has landed.
@@ -79,6 +80,14 @@ namespace SkillPack
                 if (esm.mainStateType.stateType != null && esm.mainStateType.stateType.Name.Contains("Hacking"))
                     esm.mainStateType = new SerializableEntityStateType(typeof(PodDigState));
             ContentAddition.AddEntityState(typeof(PodDigState), out _);
+        }
+
+        // Silver: keep brightness, drop the colour, lift it a little and give it a cool tint.
+        public static Color Silver(Color c)
+        {
+            float l = Mathf.Clamp01(c.r * 0.3f + c.g * 0.59f + c.b * 0.11f);
+            l = Mathf.Lerp(l, 0.85f, 0.35f);
+            return new Color(l * 0.94f, l * 0.97f, l, c.a);
         }
 
         public static int PickIndex() => Random.Range(0, ChestCards.Length);
@@ -97,19 +106,39 @@ namespace SkillPack
 
         public static GameObject SpawnChest(Transform around, SpawnCard card)
         {
-            if (!card) return null;
-            var req = new DirectorSpawnRequest(card,
-                new DirectorPlacementRule { placementMode = DirectorPlacementRule.PlacementMode.Approximate,
-                                            minDistance = 3f, maxDistance = Radius * 0.9f, spawnOnTarget = around },
-                RoR2Application.rng);
-            req.onSpawnedServer = result =>
+            if (!card) { Plugin.Log.LogError("Mining Beacon: chest spawn card missing."); return null; }
+            var rng = RoR2Application.rng;
+            GameObject spawned = null;
+            if (DirectorCore.instance)
             {
-                // Normal price: set the money cost the way the director would.
-                var pi = result.spawnedInstance ? result.spawnedInstance.GetComponent<PurchaseInteraction>() : null;
-                if (pi && pi.costType == CostTypeIndex.Money)
-                    pi.Networkcost = Run.instance.GetDifficultyScaledCost(pi.cost);
-            };
-            return DirectorCore.instance.TrySpawnObject(req);
+                var req = new DirectorSpawnRequest(card,
+                    new DirectorPlacementRule { placementMode = DirectorPlacementRule.PlacementMode.Approximate,
+                                                minDistance = 3f, maxDistance = Radius * 0.9f, spawnOnTarget = around },
+                    rng);
+                req.onSpawnedServer = result =>
+                {
+                    var pi = result.spawnedInstance ? result.spawnedInstance.GetComponent<PurchaseInteraction>() : null;
+                    if (pi && pi.costType == CostTypeIndex.Money)
+                        pi.Networkcost = Run.instance.GetDifficultyScaledCost(pi.cost);
+                };
+                spawned = DirectorCore.instance.TrySpawnObject(req);
+            }
+            if (!spawned && card.prefab)
+            {
+                // Fallback: drop it on the ground near the beacon ourselves.
+                for (int i = 0; i < 12 && !spawned; i++)
+                {
+                    var off = Random.insideUnitCircle.normalized * Random.Range(3f, Radius * 0.9f);
+                    var from = around.position + new Vector3(off.x, 6f, off.y);
+                    if (!Physics.Raycast(from, Vector3.down, out var hit, 20f, LayerIndex.world.mask)) continue;
+                    spawned = Object.Instantiate(card.prefab, hit.point, Quaternion.Euler(0f, Random.value * 360f, 0f));
+                    var pi = spawned.GetComponent<PurchaseInteraction>();
+                    if (pi && pi.costType == CostTypeIndex.Money) pi.Networkcost = Run.instance.GetDifficultyScaledCost(pi.cost);
+                    NetworkServer.Spawn(spawned);
+                }
+            }
+            Plugin.Log.LogInfo("Mining Beacon chest " + card.name + " spawned=" + (spawned != null));
+            return spawned;
         }
     }
 
@@ -119,7 +148,7 @@ namespace SkillPack
         public override void OnEnter()
         {
             // The stock Hacking state carries the configured effects/sounds; copy any that this subclass lacks,
-            // and swap in the Mining Pod prefab only for the duration of the base call.
+            // and swap in the Mining Beacon prefab only for the duration of the base call.
             const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance
                 | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.FlattenHierarchy;
             var hack = typeof(EntityStates.Captain.Weapon.CallSupplyDropBase).Assembly.GetType("EntityStates.Captain.Weapon.CallSupplyDropHacking");
@@ -144,64 +173,52 @@ namespace SkillPack
         }
     }
 
-    // Sent from the server a few times a second so every player sees the pod's dig timer.
+    // Sent from the server a few times a second so every player's bar shows the dig progress.
     public class PodTimerMessage : INetMessage
     {
-        NetworkInstanceId netId; float left; int chestIdx; int number;
+        NetworkInstanceId netId; float fraction;
         public PodTimerMessage() { }
-        public PodTimerMessage(NetworkInstanceId id, float left, int chestIdx, int number)
-        { netId = id; this.left = left; this.chestIdx = chestIdx; this.number = number; }
-        public void Serialize(NetworkWriter w) { w.Write(netId); w.Write(left); w.Write(chestIdx); w.Write(number); }
-        public void Deserialize(NetworkReader r) { netId = r.ReadNetworkId(); left = r.ReadSingle(); chestIdx = r.ReadInt32(); number = r.ReadInt32(); }
+        public PodTimerMessage(NetworkInstanceId id, float fraction) { netId = id; this.fraction = fraction; }
+        public void Serialize(NetworkWriter w) { w.Write(netId); w.Write(fraction); }
+        public void Deserialize(NetworkReader r) { netId = r.ReadNetworkId(); fraction = r.ReadSingle(); }
         public void OnReceived() { if (!NetworkServer.active) Apply(); }   // the host already applied it when sending
         public void Apply()
         {
             var obj = Util.FindNetworkObject(netId);
             var label = obj ? obj.GetComponent<PodTimerLabel>() : null;
-            if (label) label.Set(MiningPodSkill.ChestName(chestIdx) + "  (" + number + "/" + MiningPodSkill.Chests + ")\n" + left.ToString("0") + "s");
+            if (label) label.Fraction = fraction;
         }
     }
 
-    // A floating label over the pod, always facing the camera: which chest is coming up and the seconds left.
+    // Holds the dig progress (0..1) that the beacon's own progress bar shows.
     public class PodTimerLabel : MonoBehaviour
     {
-        TextMesh text;
-
-        void Awake()
-        {
-            var go = new GameObject("PodTimerText");
-            go.transform.SetParent(transform, false);
-            go.transform.localPosition = new Vector3(0f, 4f, 0f);
-            text = go.AddComponent<TextMesh>();
-            Font font = null;
-            try { font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); } catch { }
-            if (!font) try { font = Resources.GetBuiltinResource<Font>("Arial.ttf"); } catch { }
-            if (font) { text.font = font; go.GetComponent<MeshRenderer>().sharedMaterial = font.material; }
-            text.anchor = TextAnchor.MiddleCenter;
-            text.alignment = TextAlignment.Center;
-            text.fontSize = 64;
-            text.characterSize = 0.12f;
-            text.color = new Color(1f, 0.9f, 0.4f);
-            text.text = "";
-        }
-
-        public void Set(string s) { if (text) text.text = s; }
-
-        void LateUpdate()
-        {
-            var cam = Camera.main;
-            if (cam && text) text.transform.rotation = cam.transform.rotation;   // billboard
-        }
+        public float Fraction;
     }
 
     // Server-side: digs 2 chests one after the other. Digging slows for each enemy near the pod.
-    public class PodDigState : BaseState
+    public class PodDigState : EntityStates.CaptainSupplyDrop.BaseMainState
     {
         float progress;      // seconds of full-speed digging done on the current chest
         int dug;
         int currentIdx = -1; // the chest being dug up now, chosen up front so its cost sets the dig time
         SpawnCard current;
         float sendTimer;
+
+        protected override bool shouldShowEnergy => true;   // the beacon's own bar, as every other beacon uses
+
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            Plugin.Log.LogInfo("Mining Beacon landed (server=" + NetworkServer.active + ")");
+        }
+
+        public override void Update()
+        {
+            base.Update();
+            var label = GetComponent<PodTimerLabel>();
+            if (label && energyIndicator) energyIndicator.fillAmount = label.Fraction;
+        }
 
         public override void FixedUpdate()
         {
@@ -217,11 +234,10 @@ namespace SkillPack
             if (sendTimer <= 0f)
             {
                 sendTimer = 0.25f;
-                float left = Mathf.Max(0f, (MiningPodSkill.DigTime(current) - progress) / speed);
                 var id = GetComponent<NetworkIdentity>();
                 if (id)
                 {
-                    var msg = new PodTimerMessage(id.netId, left, currentIdx, dug + 1);
+                    var msg = new PodTimerMessage(id.netId, Mathf.Clamp01(progress / MiningPodSkill.DigTime(current)));
                     msg.Apply();   // this machine
                     msg.Send(R2API.Networking.NetworkDestination.Clients);
                 }
@@ -231,7 +247,7 @@ namespace SkillPack
                 progress = 0f;
                 MiningPodSkill.SpawnChest(transform, current);
                 current = null; currentIdx = -1;
-                if (++dug >= MiningPodSkill.Chests) Destroy(gameObject);   // pod is spent
+                if (++dug >= MiningPodSkill.Chests) NetworkServer.Destroy(gameObject);   // beacon is spent
             }
         }
 

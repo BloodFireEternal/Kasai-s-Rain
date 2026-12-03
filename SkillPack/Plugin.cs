@@ -10,7 +10,7 @@ namespace SkillPack
 {
     [BepInDependency(R2API.R2API.PluginGUID)]
     [BepInDependency(R2API.RecalculateStatsAPI.PluginGUID)]
-    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.4.3")]
+    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.4.4")]
     public class Plugin : BaseUnityPlugin
     {
         public static Plugin Instance;
@@ -28,7 +28,7 @@ namespace SkillPack
             try { XiSkills.Register(); }
             catch (System.Exception e) { Logger.LogError("Failed to register Xi skills: " + e); }
             try { MiningPodSkill.Register(); }
-            catch (System.Exception e) { Logger.LogError("Failed to register Mining Pod: " + e); }
+            catch (System.Exception e) { Logger.LogError("Failed to register Mining Beacon: " + e); }
         }
 
         // Load any asset by its real addressables key (the keys come from the game's own catalog.json).

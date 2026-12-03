@@ -33,7 +33,9 @@ namespace SkillPack
         }
 
         // Copies the sprite's texture through the GPU (so it works even if the texture is not readable) and recolors the copy.
-        static Sprite RecolorSprite(Sprite src)
+        static Sprite RecolorSprite(Sprite src) => RecolorSprite(src, Shift);
+
+        public static Sprite RecolorSprite(Sprite src, System.Func<Color, Color> f)
         {
             if (!src) return src;
             var tex = src.texture;
@@ -47,10 +49,31 @@ namespace SkillPack
             RenderTexture.ReleaseTemporary(rt);
 
             var px = copy.GetPixels();
-            for (int i = 0; i < px.Length; i++) if (px[i].a > 0f) px[i] = Shift(px[i]);
+            for (int i = 0; i < px.Length; i++) if (px[i].a > 0f) px[i] = f(px[i]);
             copy.SetPixels(px);
             copy.Apply();
             return Sprite.Create(copy, src.rect, new Vector2(0.5f, 0.5f), src.pixelsPerUnit);
+        }
+
+        // Recolor every material, particle and light under an object with an arbitrary colour function (materials are copied).
+        public static void RecolorObject(GameObject go, System.Func<Color, Color> f)
+        {
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                var copies = new Material[r.sharedMaterials.Length];
+                for (int i = 0; i < copies.Length; i++)
+                {
+                    var m = r.sharedMaterials[i];
+                    if (!m) continue;
+                    copies[i] = new Material(m);
+                    foreach (var prop in new[] { "_TintColor", "_Color", "_EmColor" })
+                        if (copies[i].HasProperty(prop)) copies[i].SetColor(prop, f(copies[i].GetColor(prop)));
+                }
+                r.sharedMaterials = copies;
+            }
+            foreach (var ps in go.GetComponentsInChildren<ParticleSystem>(true))
+            { var main = ps.main; main.startColor = f(main.startColor.color); }
+            foreach (var l in go.GetComponentsInChildren<Light>(true)) l.color = f(l.color);
         }
 
         // Recolor the barrier's materials (on copies, so the Engineer's own shield is untouched) and particles.
