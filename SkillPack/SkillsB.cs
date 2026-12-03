@@ -479,68 +479,24 @@ namespace SkillPack
     }
 
     // ---------------------------------------------------------------- Acrid: Spew
+    // Uses the game's own Cloying Breath (the same state, projectile and mouth muzzle), as a primary.
     public static class SpewKit
     {
         public static void Register()
         {
-            Kit.Reg("RoR2/Base/Croco/CrocoBody.prefab", "primary", "CrocoSpew", "Spew",
-                "<style=cIsDamage>Hold</style> to spew a cone of dark poison, hitting for <style=cIsDamage>55% damage</style> repeatedly and applying <style=cIsDamage>poison</style>.",
-                typeof(SpewState), 0.2f, "RoR2/Base/Croco/CrocoSlash.asset", "Weapon", true, false);
-            SkillOps.Add("spew", (o, a, b, f1, f2, t) =>
-            {
-                var body = o.GetComponent<CharacterBody>();
-                if (!body) return;
-                foreach (var hc in Kit.Enemies(o, a + b * 9f, 12f))
-                {
-                    var v = hc.body.corePosition - a;
-                    if (v.magnitude > 18f || Vector3.Angle(b, v) > 28f) continue;
-                    Kit.Hit(hc, o, body.damage * 0.55f, b * 100f, DamageType.PoisonOnHit, 0.5f);
-                }
-            });
+            var body = Plugin.Load<GameObject>("RoR2/Base/Croco/CrocoBody.prefab");
+            var stock = Plugin.Load<SkillDef>("RoR2/Base/Croco/Skills.Croco.CloyingBreath.asset");
+            if (!body || !stock) { Plugin.Log.LogError("Spew: Croco body or Cloying Breath not found."); return; }
+            var def = Object.Instantiate(stock);
+            def.name = "CrocoSpew"; def.skillName = "CrocoSpew";
+            def.skillNameToken = "SKILLPACK_CROCOSPEW_NAME"; def.skillDescriptionToken = "SKILLPACK_CROCOSPEW_DESC";
+            LanguageAPI.Add(def.skillNameToken, "Spew");
+            LanguageAPI.Add(def.skillDescriptionToken, "<style=cIsDamage>Hold</style> to spew a stream of poison from your mouth, <style=cIsDamage>poisoning</style> everything it hits.");
+            def.mustKeyPress = false;
+            def.interruptPriority = InterruptPriority.Any;
+            ContentAddition.AddSkillDef(def);
+            Plugin.AddVariant(body, body.GetComponent<SkillLocator>().primary, def);
+            Kit.Defs["CrocoSpew"] = def;
         }
-
-        public static Color Green(Color c)
-        {
-            Color.RGBToHSV(c, out _, out float s, out float v);
-            var o = Color.HSVToRGB(0.27f, Mathf.Max(s, 0.65f), v);
-            o.a = c.a;
-            return o;
-        }
-    }
-
-    public class SpewState : KState
-    {
-        GameObject fx; float next;
-        public override void OnEnter()
-        {
-            base.OnEnter();
-            var pf = Plugin.Load<GameObject>("RoR2/Base/Drones/DroneFlamethrowerEffect.prefab");
-            var m = Muz("MuzzleMouth", "Mouth", "MuzzleHandR");
-            if (pf)
-            {
-                fx = Object.Instantiate(pf, m ? m : transform);
-                fx.transform.localPosition = Vector3.zero; fx.transform.localRotation = Quaternion.identity;
-                foreach (var d in fx.GetComponentsInChildren<DestroyOnTimer>(true)) Object.Destroy(d);
-                foreach (var e in fx.GetComponentsInChildren<EffectComponent>(true)) Object.Destroy(e);
-                XiColor.RecolorObject(fx, SpewKit.Green);
-                foreach (var ps in fx.GetComponentsInChildren<ParticleSystem>(true)) { var mn = ps.main; mn.loop = true; ps.Play(true); }
-            }
-        }
-        public override void FixedUpdate()
-        {
-            base.FixedUpdate();
-            if (fx && fx.transform.parent == transform) { var r = GetAimRay(); fx.transform.position = r.origin; fx.transform.rotation = Util.QuaternionSafeLookRotation(r.direction); }
-            if (!isAuthority) return;
-            StartAimMode(0.4f, false);
-            if (fixedAge >= next)
-            {
-                next = fixedAge + 0.1f / Mathf.Max(0.5f, attackSpeedStat);
-                var ray = GetAimRay();
-                Op("spew", ray.origin, ray.direction);
-            }
-            if (!inputBank.skill1.down && fixedAge > 0.2f) outer.SetNextStateToMain();
-        }
-        public override void OnExit() { if (fx) Object.Destroy(fx); base.OnExit(); }
-        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
     }
 }
