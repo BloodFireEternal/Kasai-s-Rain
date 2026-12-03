@@ -603,10 +603,38 @@ namespace SkillPack
     {
         public static void Register()
         {
+            SpewPuff.Get();
             var def = Kit.Reg("RoR2/Base/Croco/CrocoBody.prefab", "primary", "CrocoSpew", "Spew",
-                "<style=cIsDamage>Hold</style> to breathe a constant stream of poison, <style=cIsDamage>poisoning</style> everything it hits for <style=cIsDamage>35% damage</style> per puff. A weaker, constant Cloying Breath.",
+                "<style=cIsDamage>Hold</style> to breathe a rapid, short-range cone of acid gas, hitting for <style=cIsDamage>22% damage</style> per puff. Leaves nothing on the ground.",
                 typeof(SpewState), 0f, "RoR2/Base/Croco/Skills.Croco.CloyingBreath.asset", "Weapon", true, false);
             Plugin.Log.LogInfo("Spew registered: " + (def != null));
+        }
+    }
+
+    public static class SpewPuff
+    {
+        static GameObject prefab; static bool tried;
+        // a short, small puff of Cloying Breath's gas: it dies quickly and leaves nothing on the ground
+        public static GameObject Get()
+        {
+            if (tried) return prefab ?? Plugin.Load<GameObject>("RoR2/Base/Croco/CrocoBreathProjectile.prefab");
+            tried = true;
+            try
+            {
+                var src = Plugin.Load<GameObject>("RoR2/Base/Croco/CrocoBreathProjectile.prefab");
+                if (!src) return null;
+                var c = R2API.PrefabAPI.InstantiateClone(src, "KasaiSpewPuff", true);
+                foreach (var z in c.GetComponentsInChildren<ProjectileDotZone>(true)) Object.Destroy(z);
+                foreach (var z in c.GetComponentsInChildren<ProjectileImpactExplosion>(true))
+                { z.childrenProjectilePrefab = null; z.childrenCount = 0; z.lifetime = 0.35f; z.destroyOnWorld = true; z.destroyOnEnemy = false; }
+                foreach (var z in c.GetComponentsInChildren<ProjectileSimple>(true)) { z.lifetime = 0.35f; z.desiredForwardSpeed = 38f; }
+                foreach (var z in c.GetComponentsInChildren<DestroyOnTimer>(true)) z.duration = 0.35f;
+                var rb = c.GetComponent<Rigidbody>(); if (rb) rb.useGravity = false;
+                R2API.ContentAddition.AddProjectile(c);
+                prefab = c;
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Spew puff: " + e.Message); }
+            return prefab ?? Plugin.Load<GameObject>("RoR2/Base/Croco/CrocoBreathProjectile.prefab");
         }
     }
 
@@ -621,12 +649,12 @@ namespace SkillPack
             if (!inputBank || !inputBank.skill1.down) { outer.SetNextStateToMain(); return; }
             StartAimMode(0.5f, false);
             if (fixedAge < next) return;
-            next = fixedAge + 0.12f / Mathf.Max(1f, attackSpeedStat);
-            var proj = Plugin.Load<GameObject>("RoR2/Base/Croco/CrocoBreathProjectile.prefab");
+            next = fixedAge + 0.07f / Mathf.Max(1f, attackSpeedStat);
+            var proj = SpewPuff.Get();
             if (!proj) return;
             var r = GetAimRay();
-            var d = Util.ApplySpread(r.direction, 0f, 5f, 1f, 1f, 0f, 0f);
-            ProjectileManager.instance.FireProjectile(proj, r.origin + r.direction * 1.2f, Util.QuaternionSafeLookRotation(d), gameObject, damageStat * 0.35f, 0f, RollCrit());
+            var d = Util.ApplySpread(r.direction, 0f, 9f, 1f, 1f, 0f, 0f);
+            ProjectileManager.instance.FireProjectile(proj, r.origin + r.direction * 1.2f, Util.QuaternionSafeLookRotation(d), gameObject, damageStat * 0.22f, 0f, RollCrit());
         }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Any;
     }
