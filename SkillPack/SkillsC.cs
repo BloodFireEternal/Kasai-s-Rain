@@ -211,11 +211,26 @@ namespace SkillPack
     public class ScrapeState : KState
     {
         const float Duration = 4f;
-        int oldLayer; TemporaryOverlay overlay; bool changed; GameObject wrapFx;
+        int oldLayer; TemporaryOverlay overlay; bool changed; GameObject wrapFx, riftFx; float oldPenalty = 1f;
         public override void OnEnter()
         {
             base.OnEnter();
             if (isAuthority) Op("scrape", Vector3.zero, Vector3.zero, Duration);
+            // half movement speed while scraping, and a void rift trailing the body
+            if (characterMotor) { oldPenalty = characterMotor.walkSpeedPenaltyCoefficient; characterMotor.walkSpeedPenaltyCoefficient = 0.5f; }
+            try
+            {
+                var vsc0 = GetComponent<VoidSurvivorController>();
+                var rift = Plugin.Load<GameObject>(vsc0 && vsc0.isCorrupted ? "RoR2/DLC1/VoidSurvivor/VoidBlinkVfxCorrupted.prefab" : "RoR2/DLC1/VoidSurvivor/VoidBlinkVfx.prefab")
+                           ?? Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidBlinkVfx.prefab");
+                if (rift)
+                {
+                    riftFx = Object.Instantiate(rift, characterBody.footPosition + Vector3.up * 0.5f, Quaternion.identity, transform);
+                    foreach (var d in riftFx.GetComponentsInChildren<DestroyOnTimer>(true)) Destroy(d);
+                    foreach (var ps in riftFx.GetComponentsInChildren<ParticleSystem>(true)) { var m = ps.main; m.loop = true; ps.Play(); }
+                }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Scrape rift: " + e.Message); }
             PlayEsc("RoR2/DLC1/VoidSurvivor/EntityStates.VoidSurvivor.Weapon.ChargeHandBeam.asset", "ChargeHandBeam", 0.4f);
             if (characterBody.hurtBoxGroup) characterBody.hurtBoxGroup.hurtBoxesDeactivatorCounter++;
             oldLayer = gameObject.layer;
@@ -255,6 +270,8 @@ namespace SkillPack
                 gameObject.layer = oldLayer;
                 if (characterMotor) characterMotor.Motor.RebuildCollidableLayers();
             }
+            if (riftFx) Destroy(riftFx);
+            if (characterMotor) characterMotor.walkSpeedPenaltyCoefficient = oldPenalty;
             if (overlay) { overlay.RemoveFromCharacterModel(); Destroy(overlay); }
             base.OnExit();
         }

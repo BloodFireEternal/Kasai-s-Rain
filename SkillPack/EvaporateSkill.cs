@@ -21,7 +21,8 @@ namespace SkillPack
         public const float BaseRadius = 1.0f, MaxRadius = 2.0f;
         public const float BaseDamage = 3f, MaxDamage = 9f;           // multiples of damage stat (placeholders)
         public const float ForceNear = 1200f, ForceFar = 300f;        // slight knockback, stronger up close
-        public const float CorruptedMult = 2f;
+        public const float CorruptedMult = 2f;                        // corrupted: twice as thick
+        public const float CorruptedLength = 0.5f, CorruptedDamage = 1.5f;   // half as long, half again as strong
         public const float Recovery = 0.45f;
 
         public static GameObject TracerFx;
@@ -33,7 +34,7 @@ namespace SkillPack
             Def = Plugin.MakeSkill("VoidEvaporate", typeof(EvaporateState), "Weapon", 0f, "Evaporate",
                 "Fire a short-range <style=cIsDamage>piercing</style> void beam for <style=cIsDamage>300% damage</style> with slight knockback, stronger up close. " +
                 "<style=cIsUtility>Hold to charge</style> for a bigger, longer, harder-hitting beam (up to 900%). " +
-                "While <style=cIsVoid>Corrupted</style>, the beam is <style=cIsDamage>twice as big and twice as strong</style>.");
+                "While <style=cIsVoid>Corrupted</style>, the beam is <style=cIsDamage>twice as thick, half as long and 50% stronger</style>.");
             Def.mustKeyPress = false;
             Def.isCombatSkill = true;
             Def.icon = EmbeddedIcon("Evaporate.png") ?? Plugin.IconOf("RoR2/DLC1/VoidSurvivor/FireHandBeam.asset");
@@ -111,9 +112,9 @@ namespace SkillPack
             var body = owner.GetComponent<CharacterBody>();
             if (!body) return;
             float mult = corrupted ? CorruptedMult : 1f;
-            float length = Mathf.Lerp(BaseLength, MaxLength, charge);
+            float length = Mathf.Lerp(BaseLength, MaxLength, charge) * (corrupted ? CorruptedLength : 1f);
             float radius = Mathf.Lerp(BaseRadius, MaxRadius, charge) * mult;
-            float damage = Mathf.Lerp(BaseDamage, MaxDamage, charge) * mult;
+            float damage = Mathf.Lerp(BaseDamage, MaxDamage, charge) * (corrupted ? CorruptedDamage : 1f);
             if (Physics.Raycast(origin, dir, out var wall, length, LayerIndex.world.mask, QueryTriggerInteraction.Ignore)) length = wall.distance;
 
             var seen = new HashSet<HealthComponent>();
@@ -245,7 +246,7 @@ namespace SkillPack
             var m = Muzzle();
             beamStart = m ? m.position : ray.origin;
             float mult = corrupted ? EvaporateSkill.CorruptedMult : 1f;
-            float length = Mathf.Lerp(EvaporateSkill.BaseLength, EvaporateSkill.MaxLength, charge);
+            float length = Mathf.Lerp(EvaporateSkill.BaseLength, EvaporateSkill.MaxLength, charge) * (corrupted ? EvaporateSkill.CorruptedLength : 1f);
             if (Physics.Raycast(ray.origin, ray.direction, out var wall, length, LayerIndex.world.mask, QueryTriggerInteraction.Ignore)) length = wall.distance;
             beamEnd = ray.origin + ray.direction * length;
             endWidth = Mathf.Lerp(0.5f, 1.1f, charge);
