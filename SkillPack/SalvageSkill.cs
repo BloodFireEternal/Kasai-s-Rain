@@ -19,7 +19,7 @@ namespace SkillPack
             Kit.Reg("RoR2/Base/Engi/EngiBody.prefab", "secondary", "EngiSalvage", "Salvage",
                 "Aim at a <style=cIsUtility>broken drone or turret</style> and <style=cIsUtility>hold</style> to hack it with a progress bar. " +
                 "It becomes a free turret for 30s that <style=cIsUtility>does not count towards your turret limit</style> and slowly breaks down.",
-                typeof(SalvageState), 4f, "RoR2/DLC3/Drifter/DrifterBodyPassiveScrapToStats.asset", "Weapon", false, true);
+                typeof(SalvageState), 4f, "RoR2/Base/Captain/CallSupplyDropHacking.asset", "Weapon", false, true);
             SkillOps.Add("salvage", (o, a, b, f1, f2, t) => Complete(o, a));
         }
 
