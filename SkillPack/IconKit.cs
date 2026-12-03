@@ -86,6 +86,81 @@ namespace SkillPack
             return ToSprite(o);
         }
 
+        public static Sprite Map2(Sprite src, Func<float, Color, Color> f)
+        {
+            if (!src) return null;
+            var t = Read(src);
+            var px = t.GetPixels();
+            for (int i = 0; i < px.Length; i++) { float u = ((i % t.width) + 0.5f) / t.width; var a = px[i].a; var c = f(u, px[i]); c.a = a; px[i] = c; }
+            t.SetPixels(px); t.Apply();
+            return ToSprite(t);
+        }
+
+        // Three-stop gradient (dark / mid / light) taken from a reference icon's own colours.
+        public static Func<Color, Color> PaletteOf(Sprite reference)
+        {
+            var t = Read(reference);
+            var sum = new Color[3]; var n = new float[3];
+            foreach (var p in t.GetPixels())
+            {
+                if (p.a < 0.5f) continue;
+                float l = p.grayscale; int b = l < 0.33f ? 0 : l < 0.66f ? 1 : 2;
+                sum[b] += p; n[b] += 1f;
+            }
+            var st = new Color[3];
+            for (int b = 0; b < 3; b++) st[b] = n[b] > 0 ? sum[b] / n[b] : new Color(b / 2f, b / 2f, b / 2f);
+            return c =>
+            {
+                float l = Mathf.Clamp01(c.grayscale * 1.1f);
+                return l < 0.5f ? Color.Lerp(st[0], st[1], l / 0.5f) : Color.Lerp(st[1], st[2], (l - 0.5f) / 0.5f);
+            };
+        }
+
+        public static Color Gradient3(Color c, Color a, Color b, Color d)
+        {
+            float l = Mathf.Clamp01(c.grayscale * 1.1f);
+            return l < 0.5f ? Color.Lerp(a, b, l / 0.5f) : Color.Lerp(b, d, (l - 0.5f) / 0.5f);
+        }
+
+        public static Color Hue(Color c, float hue, float sMul = 1f)
+        {
+            Color.RGBToHSV(c, out _, out float s, out float v);
+            return Color.HSVToRGB(hue, Mathf.Clamp01(s * sMul), v);
+        }
+
+        public static Color Saturate(Color c, float k)
+        {
+            Color.RGBToHSV(c, out float h, out float s, out float v);
+            return Color.HSVToRGB(h, Mathf.Clamp01(s * k), Mathf.Clamp01(v * 1.05f));
+        }
+
+        // Black and white with a slight bit of purple.
+        public static Color GreyPurple(Color c)
+        {
+            float l = c.grayscale;
+            return new Color(l * 0.95f + 0.04f, l * 0.9f, l * 1.0f + 0.07f);
+        }
+
+        // Recolour only the saturated "symbol" pixels.
+        public static Color Symbol(Color c, float hue)
+        {
+            Color.RGBToHSV(c, out _, out float s, out float v);
+            if (s < 0.3f || v < 0.35f) return c;
+            return Color.HSVToRGB(hue, Mathf.Min(1f, s + 0.1f), v);
+        }
+
+        public static void Dump(string name, Sprite s)
+        {
+            try
+            {
+                if (!s) return;
+                var dir = System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "IconPreview");
+                System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, name + ".png"), ImageConversion.EncodeToPNG(s.texture));
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("Icon dump " + name + ": " + e.Message); }
+        }
+
         public static Sprite Of(string skillDefKey, Func<Color, Color> f)
         {
             try { var s = Plugin.IconOf(skillDefKey); return s ? Map(s, f) : null; }

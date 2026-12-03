@@ -15,6 +15,7 @@ namespace SkillPack
     public static class Kit
     {
         public static BuffDef ThornSlow, FuelDebuff;
+        public static readonly Dictionary<string, SkillDef> Defs = new Dictionary<string, SkillDef>();
 
         public static void Init()
         {
@@ -69,6 +70,7 @@ namespace SkillPack
             GenericSkill gs = slot == "primary" ? loc.primary : slot == "secondary" ? loc.secondary : slot == "utility" ? loc.utility : loc.special;
             if (!gs) { Plugin.Log.LogError(title + ": slot " + slot + " missing."); return null; }
             Plugin.AddVariant(body, gs, def);
+            Defs[name] = def;
             return def;
         }
 

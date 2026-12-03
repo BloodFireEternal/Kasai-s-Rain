@@ -89,7 +89,7 @@ namespace SkillPack
                 return d;
             }
             var def0 = Mk("VoidFormPassive", "Void Form", "Fill the void meter to enter <style=cIsVoid>Corrupted</style> form.");
-            ImplosionDef = Mk("VoidImplosionPassive", "Void Implosion",
+            ImplosionDef = Mk("VoidImplosionPassive", "Rinse",
                 "When the void meter fills, you instead stand still and <style=cIsHealth>invulnerable</style> while a <style=cIsVoid>void implosion</style> charges, then detonate for massive damage around you. The meter empties; there is no Corrupted form.");
             var fam = ScriptableObject.CreateInstance<SkillFamily>();
             ((Object)fam).name = "VoidFiendPassiveFamily";
@@ -98,6 +98,7 @@ namespace SkillPack
                 new SkillFamily.Variant { skillDef = def0, viewableNode = new ViewablesCatalog.Node(def0.skillNameToken, false, null) },
                 new SkillFamily.Variant { skillDef = ImplosionDef, viewableNode = new ViewablesCatalog.Node(ImplosionDef.skillNameToken, false, null) }
             };
+            Kit.Defs["VoidImplosionPassive"] = ImplosionDef;
             ContentAddition.AddSkillFamily(fam);
             var gs = body.AddComponent<GenericSkill>();
             gs.skillName = "VoidFiendPassive";
