@@ -66,6 +66,7 @@ namespace SkillPack
             });
             Kit.Try("Smart bolt hooks", SmartBoltMarker.Hook);
             Kit.Try("Solar skills", SolarKit.Register);
+            Kit.Try("Railgunner passives", RailPassives.Register);
             var s0 = Kit.Reg(Body, "secondary", "RailgunnerS0Cannon", "S0 Cannon",
                 "Fire a <style=cIsDamage>medium-range</style> piercing shot for <style=cIsDamage>700% damage</style>. Only <style=cIsDamage>critically strikes enemies at half health or less</style>. Cannot hit weakpoints.",
                 typeof(S0CannonState), 5f, "RoR2/DLC1/Railgunner/RailgunnerBodyFireSnipeHeavy.asset", "Weapon", true, true);
@@ -426,5 +427,145 @@ namespace SkillPack
         }
         public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.5f) outer.SetNextStateToMain(); }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
+    }
+}
+
+namespace SkillPack
+{
+    // Railgunner passives: Photon Accelerator (crit chance -> attack speed) and Pressure Condenser (weakpoints explode instead of critting).
+    public static class RailPassives
+    {
+        public static SkillDef Photon, Condenser;
+        const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+
+        static SkillDef Mk(string name, string title, string desc, Sprite icon)
+        {
+            var d = ScriptableObject.CreateInstance<SkillDef>();
+            d.skillName = name;
+            d.skillNameToken = "SKILLPACK_" + name.ToUpper() + "_NAME";
+            d.skillDescriptionToken = "SKILLPACK_" + name.ToUpper() + "_DESC";
+            LanguageAPI.Add(d.skillNameToken, title);
+            LanguageAPI.Add(d.skillDescriptionToken, desc);
+            d.activationState = new EntityStates.SerializableEntityStateType(typeof(EntityStates.Idle));
+            d.activationStateMachineName = "Weapon";
+            d.baseMaxStock = 0; d.baseRechargeInterval = 0f; d.isCombatSkill = false;
+            d.icon = icon;
+            ContentAddition.AddSkillDef(d);
+            Kit.Defs[name] = d;
+            return d;
+        }
+
+        public static void Register()
+        {
+            var body = Plugin.Load<GameObject>("RoR2/DLC1/Railgunner/RailgunnerBody.prefab");
+            if (!body) return;
+            var stock = Plugin.IconOf("RoR2/DLC1/Railgunner/RailgunnerBodyPassiveConvertCrit.asset");
+            Sprite orange = null, blue = null;
+            Kit.Try("passive icons", () =>
+            {
+                if (!stock) return;
+                orange = IconKit.Map(stock, c => IconKit.Hue(c, 0.07f, 1.5f));
+                blue = IconKit.Map(stock, c => IconKit.Hue(c, 0.55f, 1.3f));
+            });
+            Photon = Mk("RailgunnerPhotonAccelerator", "Photon Accelerator",
+                "<style=cIsDamage>Critical chance</style> is converted into <style=cIsUtility>attack speed</style>. You no longer critically strike.", orange);
+            Condenser = Mk("RailgunnerPressureCondenser", "Pressure Condenser",
+                "Weakpoints no longer critically strike, but <style=cIsDamage>explode for a weak area of damage</style>. <style=cIsDamage>Critical strikes work normally</style> for all attacks.", blue);
+
+            GenericSkill gs = null;
+            foreach (var g in body.GetComponents<GenericSkill>())
+                if (g.skillFamily && ((Object)g.skillFamily).name.Contains("Passive")) gs = g;
+            if (gs != null) { Plugin.AddVariant(body, gs, Photon); Plugin.AddVariant(body, gs, Condenser); }
+            else
+            {
+                var fam = ScriptableObject.CreateInstance<SkillFamily>();
+                ((Object)fam).name = "RailgunnerPassiveFamilyKR";
+                var stockDef = Plugin.Load<SkillDef>("RoR2/DLC1/Railgunner/RailgunnerBodyPassiveConvertCrit.asset");
+                var list = new List<SkillFamily.Variant>();
+                if (stockDef) list.Add(new SkillFamily.Variant { skillDef = stockDef, viewableNode = new ViewablesCatalog.Node(stockDef.skillNameToken, false, null) });
+                list.Add(new SkillFamily.Variant { skillDef = Photon, viewableNode = new ViewablesCatalog.Node(Photon.skillNameToken, false, null) });
+                list.Add(new SkillFamily.Variant { skillDef = Condenser, viewableNode = new ViewablesCatalog.Node(Condenser.skillNameToken, false, null) });
+                fam.variants = list.ToArray();
+                ContentAddition.AddSkillFamily(fam);
+                gs = body.AddComponent<GenericSkill>();
+                gs.skillName = "RailgunnerPassiveKR";
+                LanguageAPI.Add("SKILLPACK_RAILPASSIVE_TITLE", "Passive");
+                gs.loadoutTitleToken = "SKILLPACK_RAILPASSIVE_TITLE";
+                typeof(GenericSkill).GetField("_skillFamily", F).SetValue(gs, fam);
+            }
+
+            var h = new HarmonyLib.Harmony("com.bloodfireeternal.skillpack.railpassives");
+            var rs = typeof(CharacterBody).GetMethod("RecalculateStats", F);
+            if (rs != null) h.Patch(rs, postfix: new HarmonyLib.HarmonyMethod(typeof(RailPassives).GetMethod(nameof(StatsPostfix), System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)));
+            var td = typeof(HealthComponent).GetMethod("TakeDamage", F);
+            if (td != null) h.Patch(td, prefix: new HarmonyLib.HarmonyMethod(typeof(RailPassives).GetMethod(nameof(DamagePrefix), System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)));
+        }
+
+        static bool Has(CharacterBody b, SkillDef def)
+        {
+            if (!b || def == null) return false;
+            foreach (var g in b.GetComponents<GenericSkill>()) if (g.skillDef == def) return true;
+            return false;
+        }
+
+        static void SetProp(object o, string n, float v)
+        {
+            var m = o.GetType().GetProperty(n, F)?.GetSetMethod(true);
+            if (m != null) m.Invoke(o, new object[] { v });
+        }
+
+        // Crit chance as it would be without the Railgunner's own crit handling.
+        static float RawCrit(CharacterBody b)
+        {
+            float c = b.baseCrit + b.levelCrit * (b.level - 1f);
+            if (b.inventory) c += 10f * b.inventory.GetItemCount(RoR2Content.Items.CritGlasses);
+            return Mathf.Max(b.crit, c);
+        }
+
+        static void StatsPostfix(CharacterBody __instance)
+        {
+            try
+            {
+                var b = __instance;
+                if (!b || b.bodyIndex != BodyCatalog.FindBodyIndex("RailgunnerBody")) return;
+                if (Has(b, Photon))
+                {
+                    float c = RawCrit(b);
+                    SetProp(b, "attackSpeed", b.attackSpeed * (1f + c * 0.01f));
+                    SetProp(b, "crit", 0f);
+                }
+                else if (Has(b, Condenser)) SetProp(b, "crit", RawCrit(b));
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Rail passive stats: " + e.Message); }
+        }
+
+        static void DamagePrefix(HealthComponent __instance, DamageInfo damageInfo)
+        {
+            try
+            {
+                if (damageInfo == null || !damageInfo.attacker) return;
+                DamageTypeCombo combo = damageInfo.damageType;
+                if ((combo.damageType & DamageType.WeakPointHit) == 0) return;
+                var ab = damageInfo.attacker.GetComponent<CharacterBody>();
+                if (!ab || !Has(ab, Condenser)) return;
+                combo.damageType &= ~DamageType.WeakPointHit;
+                damageInfo.damageType = combo;
+                damageInfo.crit = ab.RollCrit();
+                if (NetworkServerActive())
+                {
+                    new BlastAttack
+                    {
+                        attacker = damageInfo.attacker, inflictor = damageInfo.attacker, teamIndex = ab.teamComponent.teamIndex,
+                        position = damageInfo.position, radius = 7f, baseDamage = damageInfo.damage * 0.35f, baseForce = 0f, crit = false,
+                        falloffModel = BlastAttack.FalloffModel.None, procCoefficient = 0f, attackerFiltering = AttackerFiltering.NeverHitSelf,
+                        damageColorIndex = DamageColorIndex.Default
+                    }.Fire();
+                    Kit.Fx("RoR2/DLC1/Railgunner/ImpactRailgun.prefab", damageInfo.position, 1.6f);
+                }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Pressure Condenser: " + e.Message); }
+        }
+
+        static bool NetworkServerActive() => UnityEngine.Networking.NetworkServer.active;
     }
 }
