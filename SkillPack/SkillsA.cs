@@ -223,7 +223,7 @@ namespace SkillPack
     public class LobGrenadeState : KState
     {
         bool fired; GameObject held, chargeVfx; Vector3 heldBase; Light glow;
-        CrosshairUtils.OverrideRequest crosshairReq;
+        RoR2.UI.CrosshairUtils.OverrideRequest crosshairReq;
         public override void OnEnter()
         {
             base.OnEnter();
@@ -234,7 +234,7 @@ namespace SkillPack
             try
             {
                 var ch = Plugin.Load<GameObject>("RoR2/Base/Captain/CaptainCrosshair.prefab");
-                if (ch && characterBody) crosshairReq = CrosshairUtils.RequestOverrideForBody(characterBody, ch, CrosshairUtils.OverridePriority.Skill);
+                if (ch && characterBody) crosshairReq = RoR2.UI.CrosshairUtils.RequestOverrideForBody(characterBody, ch, RoR2.UI.CrosshairUtils.OverridePriority.Skill);
                 var vfx = Plugin.StaticOf<GameObject>("EntityStates.Captain.Weapon.ChargeCaptainShotgun", "chargeupVfxPrefab");
                 var gm = Muz("MuzzleGun", "MuzzleShotgun");
                 if (vfx && gm) chargeVfx = Object.Instantiate(vfx, gm.position, gm.rotation, gm);

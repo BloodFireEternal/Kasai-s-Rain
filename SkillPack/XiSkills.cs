@@ -16,7 +16,28 @@ namespace SkillPack
     {
         public static SkillDef Bolt, Beam, Barrier;
         public static BuffDef BarrierBuff;
-        public const float BarrierDuration = 5f, BarrierCooldown = 10f, BarrierRadius = 1.5f * 7f;   // 1.5x the Engineer bubble's ~7m radius
+        public const float BarrierDuration = 5f, BarrierCooldown = 10f;
+        static float barrierRadius;
+        // 1.5x the Engineer bubble's real radius (read from its own ward), used for both the visual and the projectile-blocking hitbox
+        public static float BarrierRadius
+        {
+            get
+            {
+                if (barrierRadius > 0f) return barrierRadius;
+                float r = 0f;
+                try
+                {
+                    var src = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiBubbleShield.prefab");
+                    var w = src ? src.GetComponentInChildren<BuffWard>(true) : null;
+                    if (w) r = w.radius;
+                }
+                catch { }
+                if (r < 2f) r = 7f;
+                barrierRadius = r * 1.5f;
+                Plugin.Log.LogInfo("Xi barrier radius " + barrierRadius + " (bubble ward " + r + ")");
+                return barrierRadius;
+            }
+        }
         public static bool BarrierRegistered;
         public static int BoltShots;
         public static GameObject BoltProjectile;

@@ -184,9 +184,9 @@ namespace SkillPack
         public override void OnEnter()
         {
             base.OnEnter();
-            if (isAuthority)
+            if (isAuthority && false)
             {
-                // A white circle drawn onto the terrain, like the Ice Wall preview.
+                // (the white ring line was removed; the area preview below is all that shows)
                 indicator = new GameObject("GeoLockRing");
                 ring = indicator.AddComponent<LineRenderer>();
                 ring.loop = true; ring.useWorldSpace = true; ring.positionCount = RingPoints;
@@ -206,7 +206,7 @@ namespace SkillPack
                 {
                     var tmpl = EntityStateCatalog.InstantiateState(typeof(EntityStates.Treebot.Weapon.AimMortar2)) as EntityStates.AimThrowableBase;
                     var pf = tmpl != null ? tmpl.endpointVisualizerPrefab : null;
-                    if (pf) { areaPreview = Object.Instantiate(pf); if (ring) ring.enabled = false; }
+                    if (pf) { areaPreview = Object.Instantiate(pf); }
                     else Plugin.Log.LogWarning("Geo-Lock: REX area preview prefab not found, using ring");
                 }
                 catch (System.Exception e) { Plugin.Log.LogWarning("Geo-Lock area preview: " + e.Message); }
@@ -269,6 +269,7 @@ namespace SkillPack
             if (handTimer <= 0f) { handTimer = 0.7f; XiCastFx.Hands(FindModelChild("MuzzleLeft"), FindModelChild("MuzzleRight"), Mathf.Lerp(0.8f, 1.6f, charge)); }
             if (!inputBank.skill2.down)
             {
+                Plugin.Log.LogInfo("Geo-Lock released: charge=" + charge.ToString("0.00") + " at " + point);
                 if (NetworkServer.active) GeoLockSkill.Apply(gameObject, point, charge);
                 else new GeoLockMessage(gameObject, point, charge).Send(R2API.Networking.NetworkDestination.Server);
                 Play("FireWall", "FireWall.playbackRate", 0.4f);   // the Ice Wall's cast
