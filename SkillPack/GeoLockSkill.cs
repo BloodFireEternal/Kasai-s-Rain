@@ -48,7 +48,7 @@ namespace SkillPack
                 "enlarge the zone up to <style=cIsUtility>50%</style> and extend the lock up to <style=cIsUtility>5s</style>.");
             Def.mustKeyPress = true;
             Def.isCombatSkill = true;
-            Def.icon = Plugin.IconOf("RoR2/Base/Mage/MageBodyIceBomb.asset");
+            Def.icon = XiColor.RecolorSprite(Plugin.IconOf("RoR2/Base/Mage/MageBodyNovaBomb.asset"));   // her Charged Nova orb, in Xi yellow
             Plugin.AddVariant(mage, mage.GetComponent<SkillLocator>().secondary, Def);
 
             R2API.Networking.NetworkingAPI.RegisterMessageType<GeoLockMessage>();

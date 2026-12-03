@@ -33,7 +33,7 @@ namespace SkillPack
         }
 
         // Copies the sprite's texture through the GPU (so it works even if the texture is not readable) and recolors the copy.
-        static Sprite RecolorSprite(Sprite src) => RecolorSprite(src, Shift);
+        public static Sprite RecolorSprite(Sprite src) => RecolorSprite(src, Shift);
 
         public static Sprite RecolorSprite(Sprite src, System.Func<Color, Color> f)
         {
