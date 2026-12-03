@@ -18,7 +18,7 @@ namespace SkillPack
         public static GameObject MiniBody, MiniMaster;
 
         public const int PerCast = 3, MaxMinis = 6;
-        public const float DamageScale = 0.2f;       // 20% of the sentry's damage
+        public const float DamageScale = 0.4f;       // 40% of the sentry's damage (doubled)
         public const float AttackSpeedScale = 0.5f;  // half the mobile sentry's attack speed
         public const float HealthScale = 0.5f;       // half a turret's HP
         public const float ModelScale = 1f / 3f;     // a third the size of a regular turret
@@ -35,7 +35,7 @@ namespace SkillPack
             Def = Plugin.MakeSkill("EngiSwarm", typeof(PlaceSwarmState), "Weapon", walker ? walker.baseRechargeInterval : 25f,
                 "Swarm",
                 "Place <style=cIsUtility>3 mini mobile turrets</style> side by side (up to 6 at once). Each is a third the size " +
-                "with <style=cIsHealth>half the health</style>, <style=cIsDamage>20% damage</style> and half the attack speed. " +
+                "with <style=cIsHealth>half the health</style>, <style=cIsDamage>40% damage</style> and half the attack speed. " +
                 "They inherit your items, but each hit has only a <style=cIsUtility>1 in 6</style> chance to trigger item effects.");
             if (walker) Def.icon = walker.icon;
 
