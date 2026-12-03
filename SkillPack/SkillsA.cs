@@ -23,6 +23,26 @@ namespace SkillPack
             return new Color(0.05f, 0.05f, 0.05f, c.a);
         }
 
+        // Black body; only the emissive parts glow orange.
+        public static void BlackBomb(GameObject go)
+        {
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials; var cp = new Material[mats.Length];
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    if (!mats[i]) continue;
+                    cp[i] = new Material(mats[i]);
+                    foreach (var p in new[] { "_Color", "_TintColor" }) if (cp[i].HasProperty(p)) { var c = cp[i].GetColor(p); cp[i].SetColor(p, new Color(0.03f, 0.03f, 0.03f, c.a)); }
+                    if (cp[i].HasProperty("_EmColor")) cp[i].SetColor("_EmColor", new Color(1f, 0.35f, 0.05f, 1f));
+                    if (cp[i].HasProperty("_EmPower")) cp[i].SetFloat("_EmPower", Mathf.Max(1f, cp[i].GetFloat("_EmPower")));
+                }
+                r.sharedMaterials = cp;
+            }
+            foreach (var ps in go.GetComponentsInChildren<ParticleSystem>(true)) { var m = ps.main; m.startColor = new Color(1f, 0.4f, 0.05f, 1f); }
+            foreach (var l in go.GetComponentsInChildren<Light>(true)) l.color = new Color(1f, 0.4f, 0.1f);
+        }
+
         public static void Register()
         {
             var downpour = Kit.Reg("RoR2/Base/Captain/CaptainBody.prefab", "utility", "CaptainDownpour", "Downpour",
@@ -62,7 +82,7 @@ namespace SkillPack
                 {
                     var g = PrefabAPI.InstantiateClone(pc.ghostPrefab, "CaptainMiniGrenadeGhost", false);
                     g.transform.localScale *= 0.4f;
-                    XiColor.RecolorObject(g, BlackOrange);
+                    BlackBomb(g);
                     pc.ghostPrefab = g;
                     MiniGhost = g;
                 }
@@ -221,7 +241,7 @@ namespace SkillPack
                 var rot = Util.QuaternionSafeLookRotation(ray.direction + Vector3.up * 0.12f);
                 if (CaptainKit.MiniGrenade)
                     ProjectileManager.instance.FireProjectile(CaptainKit.MiniGrenade, ray.origin, rot, gameObject, damageStat * 3f, 300f, RollCrit(),
-                        DamageColorIndex.Default, null, Mathf.Lerp(18f, 65f, c));
+                        DamageColorIndex.Default, null, Mathf.Lerp(45f, 85f, c));
                 TryPlay(new[] { "Gesture, Override", "Gesture, Additive" }, new[] { "FireCaptainShotgun", "FireShotgun" }, 0.3f);
                 outer.SetNextStateToMain();
             }
