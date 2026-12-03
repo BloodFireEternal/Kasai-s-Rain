@@ -603,21 +603,31 @@ namespace SkillPack
     {
         public static void Register()
         {
-            var body = Plugin.Load<GameObject>("RoR2/Base/Croco/CrocoBody.prefab");
-            var stock = Plugin.Load<SkillDef>("RoR2/Base/Croco/Skills.Croco.CloyingBreath.asset");
-            if (!body || !stock) { Plugin.Log.LogError("Spew: Croco body or Cloying Breath not found."); return; }
-            var def = Object.Instantiate(stock);
-            ((Object)def).name = "CrocoSpew"; def.skillName = "CrocoSpew";
-            def.skillNameToken = "SKILLPACK_CROCOSPEW_NAME"; def.skillDescriptionToken = "SKILLPACK_CROCOSPEW_DESC";
-            LanguageAPI.Add(def.skillNameToken, "Spew");
-            LanguageAPI.Add(def.skillDescriptionToken, "<style=cIsDamage>Hold</style> to spew a stream of poison from your mouth, <style=cIsDamage>poisoning</style> everything it hits.");
-            def.mustKeyPress = false;
-            def.interruptPriority = InterruptPriority.Any;
-            ContentAddition.AddSkillDef(def);
-            Plugin.AddVariant(body, body.GetComponent<SkillLocator>().primary, def);
-            Kit.Defs["CrocoSpew"] = def;
-            Plugin.Log.LogInfo("Spew registered: state=" + def.activationState.stateType + ", machine=" + def.activationStateMachineName +
-                               ", primary variants=" + body.GetComponent<SkillLocator>().primary.skillFamily.variants.Length);
+            var def = Kit.Reg("RoR2/Base/Croco/CrocoBody.prefab", "primary", "CrocoSpew", "Spew",
+                "<style=cIsDamage>Hold</style> to breathe a constant stream of poison, <style=cIsDamage>poisoning</style> everything it hits for <style=cIsDamage>35% damage</style> per puff. A weaker, constant Cloying Breath.",
+                typeof(SpewState), 0f, "RoR2/Base/Croco/Skills.Croco.CloyingBreath.asset", "Weapon", true, false);
+            Plugin.Log.LogInfo("Spew registered: " + (def != null));
         }
+    }
+
+    public class SpewState : KState
+    {
+        float next;
+        public override void OnEnter() { base.OnEnter(); StartAimMode(1f, false); }
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (!isAuthority) return;
+            if (!inputBank || !inputBank.skill1.down) { outer.SetNextStateToMain(); return; }
+            StartAimMode(0.5f, false);
+            if (fixedAge < next) return;
+            next = fixedAge + 0.12f / Mathf.Max(1f, attackSpeedStat);
+            var proj = Plugin.Load<GameObject>("RoR2/Base/Croco/CrocoBreathProjectile.prefab");
+            if (!proj) return;
+            var r = GetAimRay();
+            var d = Util.ApplySpread(r.direction, 0f, 5f, 1f, 1f, 0f, 0f);
+            ProjectileManager.instance.FireProjectile(proj, r.origin + r.direction * 1.2f, Util.QuaternionSafeLookRotation(d), gameObject, damageStat * 0.35f, 0f, RollCrit());
+        }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Any;
     }
 }
