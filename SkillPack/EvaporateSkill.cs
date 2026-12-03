@@ -1,0 +1,254 @@
+using EntityStates;
+using R2API;
+using R2API.Networking.Interfaces;
+using RoR2;
+using RoR2.Skills;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Networking;
+
+namespace SkillPack
+{
+    // Void Fiend primary alt. A single-fire, short-range, piercing beam in a lighter purple than Corrupted Drown,
+    // with distance-based knockback. Hold to charge: bigger, stronger, longer. Corrupted: twice the damage and
+    // twice the size (swelling while it charges and shrinking back to size as it fires).
+    public static class EvaporateSkill
+    {
+        public static SkillDef Def;
+
+        public const float ChargeTime = 1.2f;
+        public const float BaseLength = 18f, MaxLength = 30f;
+        public const float BaseRadius = 1.0f, MaxRadius = 2.0f;
+        public const float BaseDamage = 3f, MaxDamage = 9f;           // multiples of damage stat (placeholders)
+        public const float ForceNear = 1200f, ForceFar = 300f;        // slight knockback, stronger up close
+        public const float CorruptedMult = 2f;
+        public const float Recovery = 0.45f;
+
+        public static void Register()
+        {
+            var body = Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBody.prefab");
+            if (!body) { Plugin.Log.LogError("VoidSurvivorBody not found, Evaporate not added."); return; }
+
+            Def = Plugin.MakeSkill("VoidEvaporate", typeof(EvaporateState), "Weapon", 0f, "Evaporate",
+                "Fire a short-range <style=cIsDamage>piercing</style> void beam for <style=cIsDamage>300% damage</style> with slight knockback, stronger up close. " +
+                "<style=cIsUtility>Hold to charge</style> for a bigger, longer, harder-hitting beam (up to 900%). " +
+                "While <style=cIsVoid>Corrupted</style>, the beam is <style=cIsDamage>twice as big and twice as strong</style>.");
+            Def.mustKeyPress = false;
+            Def.isCombatSkill = true;
+            Def.icon = Plugin.IconOf("RoR2/DLC1/VoidSurvivor/FireHandBeam.asset") ?? Plugin.IconOf("RoR2/DLC1/VoidSurvivor/FireCorruptBeam.asset");
+            var loc = body.GetComponent<SkillLocator>();
+            Plugin.AddVariant(body, loc.primary, Def);
+
+            R2API.Networking.NetworkingAPI.RegisterMessageType<EvaporateMessage>();
+
+            // Corrupting normally swaps the primary for Corrupted Drown; keep Evaporate there instead (it handles corruption itself).
+            try
+            {
+                var t = typeof(EntityStates.VoidSurvivor.CorruptMode.CorruptMode);
+                var harmony = new HarmonyLib.Harmony("com.bloodfireeternal.skillpack.evaporate");
+                harmony.Patch(t.GetMethod("OnEnter", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly),
+                    prefix: new HarmonyLib.HarmonyMethod(typeof(EvaporateSkill).GetMethod(nameof(KeepSkillPrefix), System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)));
+            }
+            catch (System.Exception e) { Plugin.Log.LogError("Evaporate corrupt-mode patch failed: " + e); }
+        }
+
+        static void KeepSkillPrefix(EntityStates.VoidSurvivor.CorruptMode.CorruptMode __instance)
+        {
+            var sl = __instance.skillLocator;
+            if (sl && sl.primary && sl.primary.baseSkill == Def) __instance.primaryOverrideSkillDef = Def;
+        }
+
+        public static float Charge01(float t) => Mathf.Clamp01(t / ChargeTime);
+
+        // Server: damage and push everything along the beam. Walls stop it; enemies do not.
+        public static void Apply(GameObject owner, Vector3 origin, Vector3 dir, float charge, bool corrupted)
+        {
+            if (!NetworkServer.active || !owner) return;
+            var body = owner.GetComponent<CharacterBody>();
+            if (!body) return;
+            float mult = corrupted ? CorruptedMult : 1f;
+            float length = Mathf.Lerp(BaseLength, MaxLength, charge);
+            float radius = Mathf.Lerp(BaseRadius, MaxRadius, charge) * mult;
+            float damage = Mathf.Lerp(BaseDamage, MaxDamage, charge) * mult;
+            if (Physics.Raycast(origin, dir, out var wall, length, LayerIndex.world.mask, QueryTriggerInteraction.Ignore)) length = wall.distance;
+
+            var seen = new HashSet<HealthComponent>();
+            foreach (var h in Physics.SphereCastAll(origin, radius, dir, length, LayerIndex.entityPrecise.mask, QueryTriggerInteraction.Collide))
+            {
+                var hb = h.collider.GetComponent<HurtBox>();
+                var hc = hb ? hb.healthComponent : null;
+                if (!hc || !hc.alive || !seen.Add(hc)) continue;
+                if (hc.body == body || hc.body.teamComponent.teamIndex == body.teamComponent.teamIndex) continue;
+                float dist = Vector3.Distance(origin, hc.body.corePosition);
+                float f = Mathf.Lerp(ForceNear, ForceFar, Mathf.Clamp01(dist / length)) * (1f + charge);
+                hc.TakeDamage(new DamageInfo
+                {
+                    attacker = owner,
+                    inflictor = owner,
+                    damage = body.damage * damage,
+                    crit = body.RollCrit(),
+                    position = hc.body.corePosition,
+                    force = dir * f,
+                    procCoefficient = 1f,
+                    damageType = DamageType.Generic,
+                    damageColorIndex = DamageColorIndex.Void
+                });
+                var imp = Plugin.Load<GameObject>(corrupted ? "RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamImpactCorrupt.prefab" : "RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamImpact.prefab");
+                if (imp) EffectManager.SpawnEffect(imp, new EffectData { origin = hc.body.corePosition, scale = radius }, true);
+            }
+        }
+
+        // Light purple, brighter than the Corrupted Drown's deep purple.
+        public static Color Light(Color c)
+        {
+            Color.RGBToHSV(c, out _, out _, out _);
+            var o = Color.HSVToRGB(0.76f, 0.38f, 1f);
+            o.a = c.a;
+            return o;
+        }
+    }
+
+    public class EvaporateMessage : INetMessage
+    {
+        NetworkInstanceId netId; Vector3 origin, dir; float charge; bool corrupted;
+        public EvaporateMessage() { }
+        public EvaporateMessage(GameObject owner, Vector3 origin, Vector3 dir, float charge, bool corrupted)
+        { netId = owner.GetComponent<NetworkIdentity>().netId; this.origin = origin; this.dir = dir; this.charge = charge; this.corrupted = corrupted; }
+        public void Serialize(NetworkWriter w) { w.Write(netId); w.Write(origin); w.Write(dir); w.Write(charge); w.Write(corrupted); }
+        public void Deserialize(NetworkReader r) { netId = r.ReadNetworkId(); origin = r.ReadVector3(); dir = r.ReadVector3(); charge = r.ReadSingle(); corrupted = r.ReadBoolean(); }
+        public void OnReceived()
+        {
+            if (!NetworkServer.active) return;
+            var obj = Util.FindNetworkObject(netId);
+            if (obj) EvaporateSkill.Apply(obj, origin, dir, charge, corrupted);
+        }
+    }
+
+    public class EvaporateState : BaseSkillState
+    {
+        float charge;
+        bool fired, corrupted;
+        VoidSurvivorController vsc;
+        GameObject chargeFx, beamObject;
+        LineRenderer line;
+        Material lineMat;
+        float fireTime, startWidth, endWidth;
+        Vector3 beamStart, beamEnd;
+
+        bool Play(string state, string rate, float duration)
+        {
+            var a = GetModelAnimator();
+            if (!a) return false;
+            foreach (var layer in new[] { "Gesture, Override", "Gesture, Additive" })
+            {
+                int li = a.GetLayerIndex(layer);
+                if (li < 0 || !a.HasState(li, Animator.StringToHash(state))) continue;
+                bool hasRate = false;
+                foreach (var p in a.parameters) if (p.name == rate) hasRate = true;
+                if (hasRate) PlayAnimation(layer, state, rate, duration); else PlayAnimation(layer, state);
+                return true;
+            }
+            return false;
+        }
+
+        Transform Muzzle()
+        {
+            foreach (var n in new[] { "MuzzleHandBeam", "MuzzleRight", "Muzzle" })
+            { var t = FindModelChild(n); if (t) return t; }
+            return null;
+        }
+
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            vsc = GetComponent<VoidSurvivorController>();
+            Play("ChargeHandBeam", "ChargeHandBeam.playbackRate", EvaporateSkill.ChargeTime);
+            // Charge effect on the muzzle (only the owner sees it).
+            try
+            {
+                var cfx = Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamCharge.prefab");
+                var m = Muzzle();
+                if (cfx && isAuthority)
+                {
+                    chargeFx = Object.Instantiate(cfx, m ? m : gameObject.transform);
+                    chargeFx.transform.localPosition = Vector3.zero;
+                    foreach (var ps in chargeFx.GetComponentsInChildren<ParticleSystem>(true)) { var main = ps.main; main.startColor = EvaporateSkill.Light(main.startColor.color); }
+                }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Evaporate charge effect: " + e.Message); }
+        }
+
+        void Fire()
+        {
+            fired = true;
+            fireTime = fixedAge;
+            corrupted = vsc && vsc.isCorrupted;
+            var ray = GetAimRay();
+            var m = Muzzle();
+            beamStart = m ? m.position : ray.origin;
+            float mult = corrupted ? EvaporateSkill.CorruptedMult : 1f;
+            float length = Mathf.Lerp(EvaporateSkill.BaseLength, EvaporateSkill.MaxLength, charge);
+            if (Physics.Raycast(ray.origin, ray.direction, out var wall, length, LayerIndex.world.mask, QueryTriggerInteraction.Ignore)) length = wall.distance;
+            beamEnd = ray.origin + ray.direction * length;
+            endWidth = Mathf.Lerp(0.5f, 1.1f, charge);
+            startWidth = endWidth * mult * 1.0f;   // corrupted: starts twice as big, then shrinks back on firing
+            if (corrupted) startWidth = endWidth * 2f;
+
+            if (NetworkServer.active) EvaporateSkill.Apply(gameObject, ray.origin, ray.direction, charge, corrupted);
+            else new EvaporateMessage(gameObject, ray.origin, ray.direction, charge, corrupted).Send(R2API.Networking.NetworkDestination.Server);
+
+            if (chargeFx) Object.Destroy(chargeFx);
+            Play("FireHandBeam", "FireHandBeam.playbackRate", EvaporateSkill.Recovery);
+            var mf = Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamMuzzleflash.prefab");
+            if (mf) EffectManager.SimpleMuzzleFlash(mf, gameObject, "MuzzleHandBeam", false);
+
+            beamObject = new GameObject("EvaporateBeam");
+            line = beamObject.AddComponent<LineRenderer>();
+            line.positionCount = 2; line.useWorldSpace = true;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var src = Plugin.Load<Material>("RoR2/DLC1/VoidSurvivor/matVoidSurvivorBeamCorrupted.mat");
+            if (src)
+            {
+                lineMat = new Material(src);
+                foreach (var p in new[] { "_TintColor", "_Color" }) if (lineMat.HasProperty(p)) lineMat.SetColor(p, EvaporateSkill.Light(lineMat.GetColor(p)));
+                line.sharedMaterial = lineMat;
+            }
+            line.startColor = line.endColor = EvaporateSkill.Light(Color.white);
+            line.SetPosition(0, beamStart); line.SetPosition(1, beamEnd);
+            line.widthMultiplier = startWidth;
+        }
+
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (!fired)
+            {
+                charge = EvaporateSkill.Charge01(fixedAge);
+                // Grow the charge effect while holding; twice as big when corrupted.
+                if (chargeFx) chargeFx.transform.localScale = Vector3.one * Mathf.Lerp(0.5f, 1.5f, charge) * ((vsc && vsc.isCorrupted) ? 2f : 1f);
+                if (isAuthority && (!inputBank.skill1.down && fixedAge >= 0.1f)) Fire();
+                return;
+            }
+            float t = fixedAge - fireTime;
+            if (line)
+            {
+                // Shrink from the swollen size to normal, then thin out.
+                float k = Mathf.Clamp01(t / 0.3f);
+                float fade = Mathf.Clamp01(1f - (t - 0.15f) / (EvaporateSkill.Recovery - 0.15f));
+                line.widthMultiplier = Mathf.Lerp(startWidth, endWidth, k) * fade;
+                line.SetPosition(0, beamStart);
+            }
+            if (isAuthority && t >= EvaporateSkill.Recovery) outer.SetNextStateToMain();
+        }
+
+        public override void OnExit()
+        {
+            if (chargeFx) Object.Destroy(chargeFx);
+            if (beamObject) Object.Destroy(beamObject);
+            if (!fired) PlayCrossfade("Gesture, Override", "BufferEmpty", 0.1f);
+            base.OnExit();
+        }
+
+        public override InterruptPriority GetMinimumInterruptPriority() => fired ? InterruptPriority.Skill : InterruptPriority.PrioritySkill;
+    }
+}
