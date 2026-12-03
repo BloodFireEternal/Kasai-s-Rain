@@ -17,12 +17,12 @@ namespace SkillPack
         public static SkillDef Def;
 
         public const float ChargeTime = 1.2f;
-        public const float BaseLength = 18f, MaxLength = 30f;
+        public const float BaseLength = 21f, MaxLength = 34f;
         public const float BaseRadius = 1.0f, MaxRadius = 2.0f;
         public const float BaseDamage = 3f, MaxDamage = 9f;           // multiples of damage stat (placeholders)
         public const float ForceNear = 1200f, ForceFar = 300f;        // slight knockback, stronger up close
         public const float CorruptedMult = 2f;                        // corrupted: twice as thick
-        public const float CorruptedLength = 0.5f, CorruptedDamage = 1.5f;   // half as long, half again as strong
+        public const float CorruptedLength = 1f, CorruptedDamage = 1.5f;   // half as long, half again as strong
         public const float Recovery = 0.45f;
 
         public static GameObject TracerFx;
@@ -34,7 +34,7 @@ namespace SkillPack
             Def = Plugin.MakeSkill("VoidEvaporate", typeof(EvaporateState), "Weapon", 0f, "Evaporate",
                 "Fire a short-range <style=cIsDamage>piercing</style> void beam for <style=cIsDamage>300% damage</style> with slight knockback, stronger up close. " +
                 "<style=cIsUtility>Hold to charge</style> for a bigger, longer, harder-hitting beam (up to 900%). " +
-                "While <style=cIsVoid>Corrupted</style>, the beam is <style=cIsDamage>twice as thick, half as long and 50% stronger</style>.");
+                "While <style=cIsVoid>Corrupted</style>, the beam is <style=cIsDamage>twice as thick and 50% stronger (same range)</style>.");
             Def.mustKeyPress = false;
             Def.isCombatSkill = true;
             Def.icon = EmbeddedIcon("Evaporate.png") ?? Plugin.IconOf("RoR2/DLC1/VoidSurvivor/FireHandBeam.asset");
