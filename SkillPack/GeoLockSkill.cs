@@ -173,7 +173,8 @@ namespace SkillPack
     // Hold: a ground zone preview follows the aim point and grows with charge. Release: cast.
     public class GeoLockState : BaseSkillState
     {
-        GameObject indicator;
+        GameObject indicator, chargeFx;
+        float oldPenalty;
         LineRenderer ring;
         const int RingPoints = 72;
         float charge;
@@ -199,7 +200,11 @@ namespace SkillPack
                 ring.startColor = ring.endColor = Color.white;
             }
             UpdatePreview();
-            Play("PrepWall", "PrepWall.playbackRate", 0.6f);   // the Ice Wall's pose
+            Play("ChargeNovaBomb", "ChargeNovaBomb.playbackRate", GeoLockSkill.ChargeTime);   // her Charged Nova / ice bomb hold
+            var mz = FindModelChild("MuzzleBetween") ?? FindModelChild("MuzzleRight");
+            chargeFx = XiCastFx.Spawn(mz ? mz : gameObject.transform, 1f);
+            // Slowed while charging, like the Nova Bomb.
+            if (characterMotor) { oldPenalty = characterMotor.walkSpeedPenaltyCoefficient; characterMotor.walkSpeedPenaltyCoefficient = 0.4f; }
         }
 
         bool Play(string state, string rate, float duration)
@@ -244,11 +249,12 @@ namespace SkillPack
             base.FixedUpdate();
             if (!isAuthority) return;
             UpdatePreview();
+            if (chargeFx) chargeFx.transform.localScale = Vector3.one * Mathf.Lerp(1f, 2f, charge);
             if (!inputBank.skill2.down)
             {
                 if (NetworkServer.active) GeoLockSkill.Apply(gameObject, point, charge);
                 else new GeoLockMessage(gameObject, point, charge).Send(R2API.Networking.NetworkDestination.Server);
-                Play("FireWall", "FireWall.playbackRate", 0.4f);   // the Ice Wall's cast
+                Play("FireNovaBomb", "FireNovaBomb.playbackRate", 0.4f);   // her Nova Bomb throw
                 outer.SetNextStateToMain();
             }
         }
@@ -256,6 +262,8 @@ namespace SkillPack
         public override void OnExit()
         {
             if (indicator) Object.Destroy(indicator);
+            if (chargeFx) Object.Destroy(chargeFx);
+            if (characterMotor) characterMotor.walkSpeedPenaltyCoefficient = oldPenalty;
             base.OnExit();
         }
 

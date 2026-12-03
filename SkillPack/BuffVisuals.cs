@@ -12,6 +12,9 @@ namespace SkillPack
         {
             if (done) return;
             done = true;
+            var scanner = new GameObject("SkillPackBuffScanner");
+            Object.DontDestroyOnLoad(scanner);
+            scanner.AddComponent<BuffScanner>();
             CharacterBody.onBuffFirstStackGained += (body, def) =>
             {
                 if (!body || def == null) return;
@@ -36,6 +39,32 @@ namespace SkillPack
             foreach (var p in new[] { "_TintColor", "_Color", "_EmColor" })
                 if (m.HasProperty(p)) m.SetColor(p, c * (p == "_EmColor" ? 2.5f : 1f));
             return m;
+        }
+    }
+
+    // Every 0.2s, makes sure each body with the Geo-Lock / Xi Barrier buff has its visual and that bodies without it do not.
+    // (Backs up the buff events, which are easy to miss.)
+    public class BuffScanner : MonoBehaviour
+    {
+        float t;
+        void Update()
+        {
+            t -= Time.unscaledDeltaTime;
+            if (t > 0f) return;
+            t = 0.2f;
+            foreach (var body in CharacterBody.readOnlyInstancesList)
+            {
+                if (!body) continue;
+                bool geo = GeoLockSkill.Buff != null && body.HasBuff(GeoLockSkill.Buff);
+                var wrap = body.GetComponent<GeoLockWrap>();
+                if (geo && !wrap) body.gameObject.AddComponent<GeoLockWrap>();
+                else if (!geo && wrap) Destroy(wrap);
+
+                bool xi = XiSkills.BarrierBuff != null && body.HasBuff(XiSkills.BarrierBuff);
+                var shell = body.GetComponent<XiBarrierShell>();
+                if (xi && !shell) { body.gameObject.AddComponent<XiBarrierShell>(); Plugin.Log.LogInfo("Xi barrier shell added"); }
+                else if (!xi && shell) Destroy(shell);
+            }
         }
     }
 
@@ -98,8 +127,12 @@ namespace SkillPack
             sphere.transform.SetParent(transform, false);
             sphere.transform.position = body ? body.corePosition : transform.position;
             sphere.transform.localRotation = Quaternion.identity;
-            // The Engineer's bubble is ~7m in radius at scale 1; scale it up to our radius.
-            sphere.transform.localScale = Vector3.one * (XiSkills.BarrierRadius / 7f);
+            // Measure the borrowed bubble at scale 1 and scale it so its radius is ours.
+            float r = 0f;
+            foreach (var mr2 in sphere.GetComponentsInChildren<MeshRenderer>(true)) r = Mathf.Max(r, mr2.bounds.extents.x, mr2.bounds.extents.z);
+            float k = r > 0.05f ? XiSkills.BarrierRadius / r : XiSkills.BarrierRadius;
+            sphere.transform.localScale = Vector3.one * k;
+            Plugin.Log.LogInfo("Xi barrier shell built, measured radius " + r + ", scale " + k);
         }
 
         public static Color XiOrange(Color c)
