@@ -73,6 +73,7 @@ namespace SkillPack
     public class BackpackSentryVisual : MonoBehaviour
     {
         GameObject visual;
+        Transform headT, muzzleT;
         CharacterBody body;
         static bool logged;
 
@@ -100,24 +101,44 @@ namespace SkillPack
                 foreach (var c in visual.GetComponentsInChildren<Component>(true))
                     if (!(c is Transform) && !(c is Renderer) && !(c is MeshFilter)) { try { Destroy(c); } catch { } }
 
-                // Hide the legs/base so only the mid-section and head show.
+                // Hide only the legs (and feet) so just the mid-section and head remain.
                 foreach (var t in visual.GetComponentsInChildren<Transform>(true))
                 {
                     string n = t.name.ToLower();
-                    if (!logged) Plugin.Log.LogInfo("BackpackSentry model part: " + t.name);
-                    if (n.Contains("leg") || n.Contains("foot") || n.Contains("tripod") || n.Contains("base") && !n.Contains("head")) t.localScale = Vector3.zero;
+                    if (n.StartsWith("legjoint") || n.StartsWith("legbar") || n.StartsWith("toe") || n.StartsWith("footik")) t.localScale = Vector3.zero;
+                    if (t.name == "Head") headT = t;
+                    if (t.name == "Muzzle") muzzleT = t;
                 }
-                logged = true;
 
+                // Fuse the mount to the Engineer's backpack bone (searching the rig for it), so it moves with her back.
+                if (!logged) foreach (var t in mt.GetComponentsInChildren<Transform>(true)) Plugin.Log.LogInfo("Engineer rig part: " + t.name);
+                logged = true;
                 Transform bone = null;
-                foreach (var nm in new[] { "Chest", "Spine2", "spine.002", "Spine1", "Spine", "chest" })
+                foreach (var key in new[] { "backpack", "pack", "turretholster", "holster" })
+                {
+                    foreach (var t in mt.GetComponentsInChildren<Transform>(true))
+                        if (t.name.ToLower().Contains(key)) { bone = t; break; }
+                    if (bone) break;
+                }
+                if (!bone) foreach (var nm in new[] { "Chest", "Spine2", "spine.002", "Spine1", "Spine", "chest" })
                 { var t = FindDeep(mt, nm); if (t) { bone = t; break; } }
                 visual.transform.SetParent(bone ? bone : mt, false);
-                visual.transform.localPosition = bone ? new Vector3(0f, 0.15f, -0.3f) : new Vector3(0f, 1.3f, -0.4f);
+                visual.transform.localPosition = bone ? Vector3.zero : new Vector3(0f, 1.3f, -0.4f);
                 visual.transform.localRotation = Quaternion.identity;
                 visual.transform.localScale = Vector3.one * 0.35f;
+                Plugin.Log.LogInfo("Backpack sentry mounted on: " + (bone ? bone.name : "model root") + ", head=" + (headT != null) + ", muzzle=" + (muzzleT != null));
             }
             catch (System.Exception e) { Plugin.Log.LogError("Backpack sentry visual: " + e); if (!visual) visual = new GameObject("BackpackSentryNone"); }
+        }
+
+        // The mount stays fused to the backpack; only the head swings to point where the Engineer aims.
+        void LateUpdate()
+        {
+            if (!visual || !headT || !body || !body.inputBank) return;
+            Vector3 aim = body.inputBank.aimDirection;
+            Vector3 fwd = muzzleT ? muzzleT.forward : headT.forward;
+            if (aim.sqrMagnitude < 0.01f || fwd.sqrMagnitude < 0.01f) return;
+            headT.rotation = Quaternion.FromToRotation(fwd, aim) * headT.rotation;
         }
 
         static Transform FindDeep(Transform root, string name)
