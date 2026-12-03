@@ -17,11 +17,11 @@ namespace SkillPack
         public static SkillDef Def;
         public static BuffDef Buff;
 
-        public const float Radius = 4f, ZoneBonus = 0.5f;          // charged zone is 50% bigger
-        public const float ChargeTime = 4f, Range = 40f, Cooldown = 8f;
+        public const float Radius = 4f, ZoneBonus = 1.0f;   // fully charged: 200% size          // charged zone is 50% bigger
+        public const float ChargeTime = 4f, Range = 40f, Cooldown = 25f;
         public const float LockMin = 3f, LockMax = 5f, BossLock = 2f;
         public const float LargeNeeds = 0.5f, BossNeeds = 1f;       // charge fraction required
-        public const float Damage = 0.3f;                           // 3/10 damage
+        public const float DamageMin = 1.0f, DamageMax = 4.0f;       // 100% uncharged to 400% fully charged
 
         public static void Register()
         {
@@ -43,9 +43,9 @@ namespace SkillPack
             BuffVisuals.Init();
 
             Def = Plugin.MakeSkill("MageGeoLock", typeof(GeoLockState), "Weapon", Cooldown, "Geo-Lock",
-                "Hold to preview a zone, release to pop enemies in it up in a short hop and <style=cIsUtility>Geo-Lock</style> them for 3s: they cannot move, turn or use movement skills, and take <style=cIsDamage>30% damage</style>. " +
+                "Hold to preview a zone, release to pop enemies in it up in a short hop and <style=cIsUtility>Geo-Lock</style> them for 3s: they cannot move, turn or use movement skills, and take <style=cIsDamage>100% damage</style>, up to <style=cIsDamage>400%</style> fully charged. " +
                 "A tap only catches light enemies. <style=cIsUtility>Charge for 4s</style> to catch heavy (non-boss) enemies too, " +
-                "enlarge the zone up to <style=cIsUtility>50%</style> and extend the lock up to <style=cIsUtility>5s</style>.");
+                "enlarge the zone up to <style=cIsUtility>200% size</style> and extend the lock up to <style=cIsUtility>5s</style>.");
             Def.mustKeyPress = true;
             Def.isCombatSkill = true;
             Def.icon = XiColor.RecolorSprite(Plugin.IconOf("RoR2/Base/Mage/MageBodyNovaBomb.asset"));   // her Charged Nova orb, in Xi yellow
@@ -104,7 +104,7 @@ namespace SkillPack
                 hc.TakeDamage(new DamageInfo
                 {
                     attacker = owner,
-                    damage = ownerBody.damage * Damage,
+                    damage = ownerBody.damage * Mathf.Lerp(DamageMin, DamageMax, charge),
                     position = body.corePosition,
                     crit = false,
                     procCoefficient = 0.5f,
