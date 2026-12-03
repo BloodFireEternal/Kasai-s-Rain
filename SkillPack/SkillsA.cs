@@ -50,7 +50,7 @@ namespace SkillPack
                 "<style=cIsDamage>600% damage</style> to enemies and <style=cIsHealth>15% max health</style> to every player caught in them.",
                 typeof(DownpourSetupState), 60f, "RoR2/Base/Captain/CallAirstrikeAlt.asset");
             var lob = Kit.Reg("RoR2/Base/Captain/CaptainBody.prefab", "primary", "CaptainLobGrenade", "Mini Grenade",
-                "Lob a small grenade for <style=cIsDamage>300% damage</style> in an area. <style=cIsUtility>Hold to throw it faster</style>.",
+                "Lob a small grenade for <style=cIsDamage>450% damage</style> in an area. <style=cIsUtility>Hold to throw it faster</style>.",
                 typeof(LobGrenadeState), 0.7f, "RoR2/Base/Captain/CaptainShotgun.asset");
 
             Kit.Try("Captain icons", () =>
@@ -270,7 +270,7 @@ namespace SkillPack
                 var ray = GetAimRay();
                 var rot = Util.QuaternionSafeLookRotation(ray.direction + Vector3.up * 0.12f);
                 if (CaptainKit.MiniGrenade)
-                    ProjectileManager.instance.FireProjectile(CaptainKit.MiniGrenade, ray.origin, rot, gameObject, damageStat * 3f, 300f, RollCrit(),
+                    ProjectileManager.instance.FireProjectile(CaptainKit.MiniGrenade, ray.origin, rot, gameObject, damageStat * 4.5f, 300f, RollCrit(),
                         DamageColorIndex.Default, null, Mathf.Lerp(45f, 85f, c));
                 TryPlay(new[] { "Gesture, Override", "Gesture, Additive" }, new[] { "FireCaptainShotgun", "FireShotgun" }, 0.3f);
                 outer.SetNextStateToMain();
