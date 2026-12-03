@@ -17,14 +17,21 @@ namespace SkillPack
 
         public static void Register()
         {
-            Kit.Reg("RoR2/Base/Captain/CaptainBody.prefab", "utility", "CaptainDownpour", "Downpour",
+            var downpour = Kit.Reg("RoR2/Base/Captain/CaptainBody.prefab", "utility", "CaptainDownpour", "Downpour",
                 "Call a barrage from your ship over a <style=cIsUtility>large zone</style>. 20 heavy shells fall at random spots, each dealing " +
                 "<style=cIsDamage>600% damage</style> to enemies and <style=cIsHealth>15% max health</style> to every player caught in them.",
                 typeof(DownpourState), 60f, "RoR2/Base/Captain/CallAirstrikeAlt.asset");
-            Kit.Reg("RoR2/Base/Captain/CaptainBody.prefab", "primary", "CaptainLobGrenade", "Mini Grenade",
+            var lob = Kit.Reg("RoR2/Base/Captain/CaptainBody.prefab", "primary", "CaptainLobGrenade", "Mini Grenade",
                 "Lob a small grenade for <style=cIsDamage>300% damage</style> in an area. <style=cIsUtility>Hold to throw it faster</style>.",
                 typeof(LobGrenadeState), 0.7f, "RoR2/Base/Captain/CaptainShotgun.asset");
 
+            Kit.Try("Captain icons", () =>
+            {
+                var ic = IconKit.Of("RoR2/Base/Captain/CallAirstrike.asset", IconKit.LightYellow);
+                if (ic && downpour != null) downpour.icon = ic;
+                var ic2 = IconKit.Of("RoR2/Base/Engi/EngiBodyFireGrenade.asset", IconKit.BlackRedYellow);
+                if (ic2 && lob != null) lob.icon = ic2;
+            });
             var src = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiGrenadeProjectile.prefab");
             if (src)
             {
@@ -127,16 +134,25 @@ namespace SkillPack
         public static void Register()
         {
             const string body = "RoR2/Base/Huntress/HuntressBody.prefab";
-            Kit.Reg(body, "special", "HuntressLessLethal", "Less Lethal Missile",
+            var missileDef = Kit.Reg(body, "special", "HuntressLessLethal", "Less Lethal Missile",
                 "Fire a very heavy missile that crashes into the ground, <style=cIsDamage>bouncing up to 3 times</style>. Each impact explodes for <style=cIsDamage>400% damage</style>.",
                 typeof(FireMissileState), 14f, "RoR2/Base/Huntress/HuntressBodyArrowRain.asset");
-            Kit.Reg(body, "utility", "HuntressVelocity", "Velocity",
+            var velDef = Kit.Reg(body, "utility", "HuntressVelocity", "Velocity",
                 "<style=cIsUtility>Become the arrow</style> and fly to where you aim, instantly. Cannot be hit while travelling.",
                 typeof(VelocityState), 10f, "RoR2/Base/Huntress/HuntressBodyBlink.asset", "Body", false);
             Kit.Reg(body, "primary", "HuntressPhotonStar", "Photon Star",
                 "Fire a fast phase projectile that pierces for <style=cIsDamage>200% damage</style>. Fires slowly.",
                 typeof(PhotonStarState), 0.9f, "RoR2/Base/Commando/CommandoBodyFireFMJ.asset", "Weapon", true, false);
 
+            Kit.Try("Huntress icons", () =>
+            {
+                string threeShot = "Skills.Huntress.Snipe.asset";
+                var shot = Plugin.Load<SkillDef>("RoR2/Base/Huntress/Skills.Huntress.Snipe.asset");
+                var shotIcon = shot ? shot.icon : Plugin.IconOf("RoR2/Base/Huntress/HuntressBodyArrowRain.asset");
+                if (shotIcon && missileDef != null) missileDef.icon = IconKit.Map(shotIcon, IconKit.Dark);
+                var blink = Plugin.IconOf("RoR2/Base/Huntress/HuntressBodyBlink.asset");
+                if (shotIcon && blink && velDef != null) velDef.icon = IconKit.Split(blink, shotIcon);
+            });
             var src = Plugin.Load<GameObject>("RoR2/Base/Commando/CommandoGrenadeProjectile.prefab");
             if (src)
             {
