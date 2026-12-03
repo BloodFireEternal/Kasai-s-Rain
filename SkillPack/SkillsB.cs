@@ -207,7 +207,7 @@ namespace SkillPack
         public static void Register()
         {
             Kit.Reg("RoR2/Base/Mage/MageBody.prefab", "special", "MageWinterhold", "Winterhold",
-                "<style=cIsUtility>Hold to charge</style> a winter storm, moving slower. It rages for 8s, hitting every enemy in it for <style=cIsDamage>800% damage per second</style>. " +
+                "<style=cIsUtility>Hold to charge</style> a winter storm, moving slower. It rages for 8s in a frost zone <style=cIsUtility>anchored to you</style>, hitting every enemy in it for <style=cIsDamage>800% damage per second</style>. " +
                 "Enemies at <style=cIsHealth>25% health</style> are <style=cIsUtility>frozen</style> for 2s (renewed by the storm), and any other damage <style=cIsHealth>executes</style> them. " +
                 "Portal bosses freeze at 12.5% and main bosses at 7.5%.",
                 typeof(WinterholdState), 30f, "RoR2/Base/Mage/MageBodyIceBomb.asset");
@@ -239,16 +239,42 @@ namespace SkillPack
             return 0.25f;
         }
 
-        static IEnumerator Storm(GameObject owner, Vector3 c)
+        const float StormRadius = 18f;
+
+        static GameObject BuildAura(CharacterBody body)
+        {
+            try
+            {
+                var src = Plugin.Load<GameObject>("RoR2/Base/Icicle/IcicleAura.prefab");
+                if (!src) return null;
+                var go = Object.Instantiate(src);
+                foreach (var c in go.GetComponentsInChildren<Component>(true))
+                    if (!(c is Transform) && !(c is Renderer) && !(c is MeshFilter) && !(c is ParticleSystem)) { try { Object.Destroy(c); } catch { } }
+                float r = 0f;
+                foreach (var mr in go.GetComponentsInChildren<MeshRenderer>(true))
+                { var mf = mr.GetComponent<MeshFilter>(); if (mf && mf.sharedMesh) r = Mathf.Max(r, mf.sharedMesh.bounds.extents.x * Mathf.Abs(mr.transform.lossyScale.x)); }
+                go.transform.SetParent(body.transform, false);
+                go.transform.position = body.footPosition + Vector3.up * 0.2f;
+                go.transform.localScale = Vector3.one * (r > 0.05f ? StormRadius / r : StormRadius);
+                foreach (var ps in go.GetComponentsInChildren<ParticleSystem>(true)) { var sh = ps.shape; sh.radius = StormRadius * 0.9f; ps.Play(); }
+                Plugin.Log.LogInfo("Winterhold aura built, measured radius " + r);
+                return go;
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Winterhold aura: " + e.Message); return null; }
+        }
+
+        static IEnumerator Storm(GameObject owner, Vector3 unused)
         {
             var body = owner ? owner.GetComponent<CharacterBody>() : null;
             if (!body) yield break;
+            var aura = BuildAura(body);
             float t = 0f;
-            while (t < 8f)
+            while (t < 8f && body && body.healthComponent && body.healthComponent.alive)
             {
-                var o = Random.insideUnitCircle * 15f;
+                Vector3 c = body.footPosition;
+                var o = Random.insideUnitCircle * (StormRadius - 3f);
                 Kit.Fx("RoR2/Base/ElementalRings/IceRingExplosion.prefab", c + new Vector3(o.x, 0.5f, o.y), 1.5f);
-                foreach (var hc in Kit.Enemies(owner, c, 18f))
+                foreach (var hc in Kit.Enemies(owner, c, StormRadius))
                 {
                     Dealing = true;
                     Kit.Hit(hc, owner, body.damage * 2f, Vector3.zero, DamageType.Generic, 0.5f);
@@ -263,24 +289,28 @@ namespace SkillPack
                 t += 0.25f;
                 yield return new WaitForSeconds(0.25f);
             }
+            if (aura) Object.Destroy(aura);
         }
     }
 
     public class WinterholdState : KState
     {
         const float Charge = 1.2f;
-        bool fired;
+        bool fired; float handTimer;
         float oldPenalty = 1f;
         public override void OnEnter()
         {
             base.OnEnter();
             TryPlay(new[] { "Gesture, Override" }, new[] { "PrepWall" }, Charge);
+            XiCastFx.Hands(FindModelChild("MuzzleLeft"), FindModelChild("MuzzleRight"), 1f);
             if (characterMotor) { oldPenalty = characterMotor.walkSpeedPenaltyCoefficient; characterMotor.walkSpeedPenaltyCoefficient = 0.4f; }
         }
         public override void FixedUpdate()
         {
             base.FixedUpdate();
             StartAimMode(0.3f, false);
+            handTimer -= Time.fixedDeltaTime;
+            if (!fired && handTimer <= 0f) { handTimer = 0.7f; XiCastFx.Hands(FindModelChild("MuzzleLeft"), FindModelChild("MuzzleRight"), Mathf.Lerp(0.8f, 1.8f, Mathf.Clamp01(fixedAge / Charge))); }
             if (fired || !isAuthority) return;
             if ((!inputBank.skill4.down && fixedAge >= 0.3f) || fixedAge >= Charge * 2f)
             {
@@ -291,6 +321,7 @@ namespace SkillPack
                     Vector3 c = Physics.Raycast(ray, out var h, 45f, LayerIndex.world.mask) ? h.point : ray.origin + ray.direction * 30f;
                     Op("winter", c, Vector3.zero);
                     TryPlay(new[] { "Gesture, Override" }, new[] { "FireWall" }, 0.4f);
+                    XiCastFx.Hands(FindModelChild("MuzzleLeft"), FindModelChild("MuzzleRight"), 2f);
                 }
                 else if (activatorSkillSlot) activatorSkillSlot.AddOneStock();
                 outer.SetNextStateToMain();

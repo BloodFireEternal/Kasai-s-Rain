@@ -173,7 +173,7 @@ namespace SkillPack
     // Hold: a ground zone preview follows the aim point and grows with charge. Release: cast.
     public class GeoLockState : BaseSkillState
     {
-        GameObject indicator, chargeFx;
+        GameObject indicator, chargeFx, areaPreview;
         float handTimer;
         float oldPenalty;
         LineRenderer ring;
@@ -199,6 +199,17 @@ namespace SkillPack
                     ring.sharedMaterial = m;
                 }
                 ring.startColor = ring.endColor = Color.white;
+            }
+            if (isAuthority)
+            {
+                try
+                {
+                    var tmpl = EntityStateCatalog.InstantiateState(typeof(EntityStates.Treebot.Weapon.AimMortar2)) as EntityStates.AimThrowableBase;
+                    var pf = tmpl != null ? tmpl.endpointVisualizerPrefab : null;
+                    if (pf) { areaPreview = Object.Instantiate(pf); if (ring) ring.enabled = false; }
+                    else Plugin.Log.LogWarning("Geo-Lock: REX area preview prefab not found, using ring");
+                }
+                catch (System.Exception e) { Plugin.Log.LogWarning("Geo-Lock area preview: " + e.Message); }
             }
             UpdatePreview();
             Play("PrepWall", "PrepWall.playbackRate", GeoLockSkill.ChargeTime);   // the Ice Wall's hold pose
@@ -231,6 +242,11 @@ namespace SkillPack
             point = ray.origin + ray.direction * GeoLockSkill.Range;
             if (Physics.Raycast(ray, out var hit, GeoLockSkill.Range, mask, QueryTriggerInteraction.Ignore)) point = hit.point;
             else if (Physics.Raycast(point + Vector3.up * 5f, Vector3.down, out hit, 60f, mask, QueryTriggerInteraction.Ignore)) point = hit.point;
+            if (areaPreview)
+            {
+                areaPreview.transform.position = point;
+                areaPreview.transform.localScale = Vector3.one * GeoLockSkill.ZoneRadius(charge);
+            }
             if (ring)
             {
                 float r = GeoLockSkill.ZoneRadius(charge);
@@ -264,6 +280,7 @@ namespace SkillPack
         public override void OnExit()
         {
             if (indicator) Object.Destroy(indicator);
+            if (areaPreview) Object.Destroy(areaPreview);
             if (chargeFx) Object.Destroy(chargeFx);
             if (characterMotor) characterMotor.walkSpeedPenaltyCoefficient = oldPenalty;
             base.OnExit();

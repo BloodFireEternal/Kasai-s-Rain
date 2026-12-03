@@ -108,28 +108,47 @@ namespace SkillPack
         {
             var body = GetComponent<CharacterBody>();
             var src = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiBubbleShield.prefab");
+            Mesh mesh = null; Material[] mats = null; float meshR = 0f;
             if (src)
             {
-                // Only the bubble's look is borrowed (its renderers); everything else on it is stripped.
-                sphere = Instantiate(src);
-                foreach (var c in sphere.GetComponentsInChildren<Component>(true))
-                    if (!(c is Transform) && !(c is Renderer) && !(c is MeshFilter) && !(c is ParticleSystem)) { try { Destroy(c); } catch { } }
-                XiColor.RecolorObject(sphere, XiOrange);
+                // Borrow only the bubble's mesh and materials and put them on our own object, so nothing else on the prefab can hide or move it.
+                foreach (var mf in src.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    var mr0 = mf.GetComponent<MeshRenderer>();
+                    if (!mf.sharedMesh || !mr0) continue;
+                    float rr = mf.sharedMesh.bounds.extents.x * Mathf.Abs(mf.transform.lossyScale.x);
+                    if (rr > meshR) { meshR = rr; mesh = mf.sharedMesh; mats = mr0.sharedMaterials; }
+                }
+            }
+            sphere = new GameObject("XiBarrierVisual");
+            var filter = sphere.AddComponent<MeshFilter>();
+            var rend = sphere.AddComponent<MeshRenderer>();
+            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            float r;
+            if (mesh && mats != null && mats.Length > 0)
+            {
+                filter.sharedMesh = mesh;
+                var copies = new Material[mats.Length];
+                for (int i = 0; i < copies.Length; i++)
+                {
+                    copies[i] = mats[i] ? new Material(mats[i]) : null;
+                    if (!copies[i]) continue;
+                    foreach (var prop in new[] { "_TintColor", "_Color", "_EmColor" })
+                        if (copies[i].HasProperty(prop)) copies[i].SetColor(prop, XiOrange(copies[i].GetColor(prop)));
+                }
+                rend.sharedMaterials = copies;
+                r = meshR;
             }
             else
             {
-                sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                Destroy(sphere.GetComponent<Collider>());
+                filter.sharedMesh = GameObject.CreatePrimitive(PrimitiveType.Sphere).GetComponent<MeshFilter>().sharedMesh;
                 var m = BuffVisuals.XiBarrierMaterial();
-                if (m) sphere.GetComponent<MeshRenderer>().sharedMaterial = m;
+                if (m) rend.sharedMaterial = m;
+                r = 0.5f;
             }
-            sphere.name = "XiBarrierVisual";
             sphere.transform.SetParent(transform, false);
             sphere.transform.position = body ? body.corePosition : transform.position;
             sphere.transform.localRotation = Quaternion.identity;
-            // Measure the borrowed bubble at scale 1 and scale it so its radius is ours.
-            float r = 0f;
-            foreach (var mr2 in sphere.GetComponentsInChildren<MeshRenderer>(true)) r = Mathf.Max(r, mr2.bounds.extents.x, mr2.bounds.extents.z);
             float k = r > 0.05f ? XiSkills.BarrierRadius / r : XiSkills.BarrierRadius;
             sphere.transform.localScale = Vector3.one * k;
             Plugin.Log.LogInfo("Xi barrier shell built, measured radius " + r + ", scale " + k);
