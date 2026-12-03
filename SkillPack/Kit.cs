@@ -156,6 +156,29 @@ namespace SkillPack
             return false;
         }
 
+        // Plays the animation a stock state is configured with (by its EntityStateConfiguration asset), falling back to a name.
+        protected bool PlayEsc(string escKey, string fallback, float dur)
+        {
+            var a = GetModelAnimator();
+            if (!a) return false;
+            string state = Plugin.EscString(escKey, "animationStateName") ?? fallback;
+            string rate = Plugin.EscString(escKey, "animationPlaybackRateParam") ?? (state + ".playbackRate");
+            string cfgLayer = Plugin.EscString(escKey, "animationLayerName");
+            var layers = new List<string>();
+            if (!string.IsNullOrEmpty(cfgLayer)) layers.Add(cfgLayer);
+            layers.Add("Gesture, Override"); layers.Add("Gesture, Additive");
+            foreach (var layer in layers)
+            {
+                int li = a.GetLayerIndex(layer);
+                if (li < 0 || !a.HasState(li, Animator.StringToHash(state))) continue;
+                bool hasRate = false;
+                foreach (var p in a.parameters) if (p.name == rate) hasRate = true;
+                if (hasRate) PlayAnimation(layer, state, rate, dur); else PlayAnimation(layer, state);
+                return true;
+            }
+            return false;
+        }
+
         protected Transform Muz(params string[] names)
         {
             foreach (var n in names) { var t = FindModelChild(n); if (t) return t; }

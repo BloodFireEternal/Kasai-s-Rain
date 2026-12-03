@@ -268,8 +268,15 @@ namespace SkillPack
             base.OnEnter();
             if (NetworkServer.active) characterBody.AddTimedBuff(RoR2Content.Buffs.HiddenInvincibility, Duration + 0.4f);
             if (characterMotor) { oldPenalty = characterMotor.walkSpeedPenaltyCoefficient; characterMotor.walkSpeedPenaltyCoefficient = 0f; }
-            var pf = Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorCorruptDeathCharge.prefab");
-            if (pf) { chargeFx = Object.Instantiate(pf, characterBody.corePosition, Quaternion.identity, transform); }
+            // Void Reaver implosion visual (replaces the red charge effect)
+            var pf = Plugin.Load<GameObject>("RoR2/Base/Nullifier/NullifierDeathBombGhost.prefab");
+            if (pf)
+            {
+                chargeFx = Object.Instantiate(pf, characterBody.corePosition, Quaternion.identity, transform);
+                foreach (var c in chargeFx.GetComponentsInChildren<ProjectileGhostController>(true)) Destroy(c);
+                foreach (var c in chargeFx.GetComponentsInChildren<ObjectScaleCurve>(true)) Destroy(c);
+                chargeFx.transform.localScale = Vector3.one * 2f;
+            }
         }
         public override void FixedUpdate()
         {

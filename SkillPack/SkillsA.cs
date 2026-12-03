@@ -13,14 +13,22 @@ namespace SkillPack
     // ---------------------------------------------------------------- Captain
     public static class CaptainKit
     {
-        public static GameObject MiniGrenade;
+        public static GameObject MiniGrenade, MiniGhost;
+        public static SkillDef ConfirmDef;
+
+        public static Color BlackOrange(Color c)
+        {
+            Color.RGBToHSV(c, out _, out float s, out float v);
+            if (v > 0.85f || (v > 0.55f && s > 0.3f)) return new Color(1f, 0.4f, 0.05f, c.a);
+            return new Color(0.05f, 0.05f, 0.05f, c.a);
+        }
 
         public static void Register()
         {
             var downpour = Kit.Reg("RoR2/Base/Captain/CaptainBody.prefab", "utility", "CaptainDownpour", "Downpour",
-                "Call a barrage from your ship over a <style=cIsUtility>large zone</style>. 20 heavy shells fall at random spots, each dealing " +
+                "Call a barrage from your ship. <style=cIsUtility>Hold the primary button to aim</style> the approximate zone, release to fire. 20 heavy shells fall at random spots in it, each dealing " +
                 "<style=cIsDamage>600% damage</style> to enemies and <style=cIsHealth>15% max health</style> to every player caught in them.",
-                typeof(DownpourState), 60f, "RoR2/Base/Captain/CallAirstrikeAlt.asset");
+                typeof(DownpourSetupState), 60f, "RoR2/Base/Captain/CallAirstrikeAlt.asset");
             var lob = Kit.Reg("RoR2/Base/Captain/CaptainBody.prefab", "primary", "CaptainLobGrenade", "Mini Grenade",
                 "Lob a small grenade for <style=cIsDamage>300% damage</style> in an area. <style=cIsUtility>Hold to throw it faster</style>.",
                 typeof(LobGrenadeState), 0.7f, "RoR2/Base/Captain/CaptainShotgun.asset");
@@ -32,6 +40,19 @@ namespace SkillPack
                 var ic2 = IconKit.Of("RoR2/Base/Engi/EngiBodyFireGrenade.asset", IconKit.BlackRedYellow);
                 if (ic2 && lob != null) lob.icon = ic2;
             });
+
+            // Confirm skill that temporarily replaces the primary while aiming (a copy of the stock Diablo Strike one).
+            Kit.Try("Downpour confirm", () =>
+            {
+                var stock = Plugin.Load<SkillDef>("RoR2/Base/Captain/PrepAirstrikeAlt.asset");
+                if (!stock) return;
+                ConfirmDef = Object.Instantiate(stock);
+                ((Object)ConfirmDef).name = "DownpourConfirm"; ConfirmDef.skillName = "DownpourConfirm";
+                ConfirmDef.activationState = new SerializableEntityStateType(typeof(DownpourAimState));
+                ContentAddition.AddSkillDef(ConfirmDef);
+                ContentAddition.AddEntityState(typeof(DownpourAimState), out _);
+            });
+
             var src = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiGrenadeProjectile.prefab");
             if (src)
             {
@@ -41,10 +62,18 @@ namespace SkillPack
                 {
                     var g = PrefabAPI.InstantiateClone(pc.ghostPrefab, "CaptainMiniGrenadeGhost", false);
                     g.transform.localScale *= 0.4f;
+                    XiColor.RecolorObject(g, BlackOrange);
                     pc.ghostPrefab = g;
+                    MiniGhost = g;
                 }
                 var ex = MiniGrenade.GetComponent<ProjectileImpactExplosion>();
-                if (ex) { ex.blastRadius = 6f; ex.blastDamageCoefficient = 1f; }
+                if (ex)
+                {
+                    ex.blastRadius = 6f; ex.blastDamageCoefficient = 1f;
+                    var cg = Plugin.Load<GameObject>("RoR2/Base/Commando/CommandoGrenadeProjectile.prefab");
+                    var cgx = cg ? cg.GetComponent<ProjectileImpactExplosion>() : null;
+                    if (cgx && cgx.impactEffect) ex.impactEffect = cgx.impactEffect;   // fiery, not green
+                }
                 MiniGrenade.transform.localScale *= 0.5f;
                 ContentAddition.AddProjectile(MiniGrenade);
             }
@@ -59,7 +88,7 @@ namespace SkillPack
             var pie = proj.GetComponent<ProjectileImpactExplosion>();
             float delay = pie ? Mathf.Max(0.5f, pie.lifetime) : 2f;
             float rad = pie && pie.blastRadius > 0f ? pie.blastRadius : 10f;
-            for (int i = 0; i < 20; i++)
+            for (int i = 0; i < 19; i++)
             {
                 var o = Random.insideUnitCircle * 22f;
                 var p = c + new Vector3(o.x, 0f, o.y);
@@ -85,44 +114,119 @@ namespace SkillPack
                 });
             }
         }
+
+        public static void CopyConfig(object dst, System.Type srcType)
+        {
+            var tmpl = EntityStateCatalog.InstantiateState(srcType);
+            if (tmpl == null) return;
+            const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
+            for (var t = srcType; t != null && t != typeof(EntityState) && t != typeof(BaseState) && t != typeof(BaseSkillState); t = t.BaseType)
+                foreach (var f in t.GetFields(F))
+                {
+                    if (f.IsStatic || f.IsInitOnly) continue;
+                    try { f.SetValue(dst, f.GetValue(tmpl)); } catch { }
+                }
+        }
     }
 
-    public class DownpourState : KState
+    // Pressing the utility replaces the primary with the aim/confirm skill, like the stock airstrikes.
+    public class DownpourSetupState : KState
     {
+        GenericSkill primary;
         public override void OnEnter()
         {
             base.OnEnter();
-            if (isAuthority)
+            primary = skillLocator ? skillLocator.primary : null;
+            if (primary && CaptainKit.ConfirmDef) primary.SetSkillOverride(this, CaptainKit.ConfirmDef, GenericSkill.SkillOverridePriority.Contextual);
+            TryPlay(new[] { "Gesture, Override" }, new[] { "PrepAirstrike" }, 0.3f);
+        }
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (isAuthority && fixedAge > 0.25f && inputBank.skill3.justPressed)
             {
-                var ray = GetAimRay();
-                Vector3 c = Physics.Raycast(ray, out var h, 120f, LayerIndex.world.mask) ? h.point : ray.origin + ray.direction * 60f;
-                Op("downpour", c, Vector3.zero);
+                if (activatorSkillSlot) activatorSkillSlot.AddOneStock();
+                outer.SetNextStateToMain();
             }
         }
-        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.5f) outer.SetNextStateToMain(); }
-        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+        public override void OnExit()
+        {
+            if (primary && CaptainKit.ConfirmDef) primary.UnsetSkillOverride(this, CaptainKit.ConfirmDef, GenericSkill.SkillOverridePriority.Contextual);
+            base.OnExit();
+        }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
+    }
+
+    // The aiming state: the stock Diablo Strike aim UI (area preview) at the barrage radius.
+    public class DownpourAimState : EntityStates.Captain.Weapon.CallAirstrikeAlt
+    {
+        public const float Radius = 22f;
+        public override void OnEnter()
+        {
+            CaptainKit.CopyConfig(this, typeof(EntityStates.Captain.Weapon.CallAirstrikeAlt));
+            airstrikeRadius = Radius;
+            endpointVisualizerRadiusScale = Radius;
+            base.OnEnter();
+            if (endpointVisualizerTransform) endpointVisualizerTransform.localScale = Vector3.one * Radius;
+        }
+        protected override void ModifyProjectile(ref FireProjectileInfo info)
+        {
+            base.ModifyProjectile(ref info);
+            var shell = Plugin.Load<GameObject>("RoR2/Base/Captain/CaptainAirstrikeProjectile1.prefab");
+            if (shell) { info.projectilePrefab = shell; info.damage = damageStat * 6f; }
+            SkillOps.Send(gameObject, "downpour", info.position, Vector3.zero, 0f, 0f, null);
+            if (endpointVisualizerPrefab)
+            {
+                var ring = Object.Instantiate(endpointVisualizerPrefab, info.position, Quaternion.identity);
+                ring.transform.localScale = Vector3.one * Radius;
+                Object.Destroy(ring, 9f);
+            }
+        }
     }
 
     public class LobGrenadeState : KState
     {
-        bool fired;
-        public override void OnEnter() { base.OnEnter(); StartAimMode(0.6f, false); }
+        bool fired; GameObject held; Vector3 heldBase; Light glow;
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            StartAimMode(0.6f, false);
+            TryPlay(new[] { "Gesture, Additive", "Gesture, Override" }, new[] { "ChargeCaptainShotgun", "PrepAirstrike" }, 1f);
+            var g = CaptainKit.MiniGhost;
+            var m = Muz("MuzzleGun", "MuzzleShotgun", "MuzzleRight", "HandR");
+            if (g)
+            {
+                held = Object.Instantiate(g, m ? m : transform);
+                foreach (var c in held.GetComponentsInChildren<ProjectileGhostController>(true)) Object.Destroy(c);
+                held.transform.localPosition = Vector3.zero; held.transform.localRotation = Quaternion.identity;
+                heldBase = g.transform.localScale;
+                var l = new GameObject("GrenadeGlow"); l.transform.SetParent(held.transform, false);
+                glow = l.AddComponent<Light>(); glow.color = new Color(1f, 0.4f, 0.1f); glow.range = 4f; glow.intensity = 0.3f;
+            }
+        }
         public override void FixedUpdate()
         {
             base.FixedUpdate();
+            float c = Mathf.Clamp01(fixedAge / 1f);
+            if (held)
+            {
+                held.transform.localScale = heldBase * Mathf.Lerp(0.7f, 1.8f, c) * (1f + 0.08f * Mathf.Sin(fixedAge * 25f));
+                if (glow) glow.intensity = Mathf.Lerp(0.3f, 3f, c);
+            }
             if (!isAuthority || fired) return;
             if (!inputBank.skill1.down || fixedAge >= 1f)
             {
                 fired = true;
-                float c = Mathf.Clamp01(fixedAge / 1f);
                 var ray = GetAimRay();
                 var rot = Util.QuaternionSafeLookRotation(ray.direction + Vector3.up * 0.12f);
                 if (CaptainKit.MiniGrenade)
                     ProjectileManager.instance.FireProjectile(CaptainKit.MiniGrenade, ray.origin, rot, gameObject, damageStat * 3f, 300f, RollCrit(),
                         DamageColorIndex.Default, null, Mathf.Lerp(18f, 65f, c));
+                TryPlay(new[] { "Gesture, Override", "Gesture, Additive" }, new[] { "FireCaptainShotgun", "FireShotgun" }, 0.3f);
                 outer.SetNextStateToMain();
             }
         }
+        public override void OnExit() { if (held) Object.Destroy(held); base.OnExit(); }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
     }
 
