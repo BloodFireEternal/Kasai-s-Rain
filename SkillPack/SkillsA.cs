@@ -222,12 +222,24 @@ namespace SkillPack
 
     public class LobGrenadeState : KState
     {
-        bool fired; GameObject held; Vector3 heldBase; Light glow;
+        bool fired; GameObject held, chargeVfx; Vector3 heldBase; Light glow;
+        CrosshairUtils.OverrideRequest crosshairReq;
         public override void OnEnter()
         {
             base.OnEnter();
-            StartAimMode(0.6f, false);
-            TryPlay(new[] { "Gesture, Additive", "Gesture, Override" }, new[] { "ChargeCaptainShotgun", "PrepAirstrike" }, 1f);
+            StartAimMode(1f, false);
+            // the Captain raises his gun to aim, using the shotgun's own charge animation, vfx and reticle
+            if (!PlayEsc("RoR2/Base/Captain/EntityStates.Captain.Weapon.ChargeCaptainShotgun.asset", "ChargeCaptainShotgun", 1f))
+                TryPlay(new[] { "Gesture, Additive", "Gesture, Override" }, new[] { "ChargeCaptainShotgun", "PrepAirstrike" }, 1f);
+            try
+            {
+                var ch = Plugin.Load<GameObject>("RoR2/Base/Captain/CaptainCrosshair.prefab");
+                if (ch && characterBody) crosshairReq = CrosshairUtils.RequestOverrideForBody(characterBody, ch, CrosshairUtils.OverridePriority.Skill);
+                var vfx = Plugin.StaticOf<GameObject>("EntityStates.Captain.Weapon.ChargeCaptainShotgun", "chargeupVfxPrefab");
+                var gm = Muz("MuzzleGun", "MuzzleShotgun");
+                if (vfx && gm) chargeVfx = Object.Instantiate(vfx, gm.position, gm.rotation, gm);
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Mini Grenade reticle/vfx: " + e.Message); }
             var g = CaptainKit.MiniGhost;
             var m = Muz("MuzzleGun", "MuzzleShotgun", "MuzzleRight", "HandR");
             if (g)
@@ -244,6 +256,8 @@ namespace SkillPack
         {
             base.FixedUpdate();
             float c = Mathf.Clamp01(fixedAge / 1f);
+            StartAimMode(0.5f, false);                              // keep the body turned toward the aim while charging
+            if (characterBody) characterBody.SetSpreadBloom(1f - c, false);   // the reticle tightens as the throw charges
             if (held)
             {
                 held.transform.localScale = heldBase * Mathf.Lerp(0.7f, 1.8f, c) * (1f + 0.08f * Mathf.Sin(fixedAge * 25f));
@@ -262,7 +276,13 @@ namespace SkillPack
                 outer.SetNextStateToMain();
             }
         }
-        public override void OnExit() { if (held) Object.Destroy(held); base.OnExit(); }
+        public override void OnExit()
+        {
+            if (held) Object.Destroy(held);
+            if (chargeVfx) Object.Destroy(chargeVfx);
+            crosshairReq?.Dispose();
+            base.OnExit();
+        }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
     }
 
