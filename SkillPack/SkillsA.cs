@@ -169,7 +169,7 @@ namespace SkillPack
             base.OnEnter();
             if (endpointVisualizerTransform) endpointVisualizerTransform.localScale = Vector3.one * Radius;
         }
-        protected override void ModifyProjectile(ref FireProjectileInfo info)
+        public override void ModifyProjectile(ref FireProjectileInfo info)
         {
             base.ModifyProjectile(ref info);
             var shell = Plugin.Load<GameObject>("RoR2/Base/Captain/CaptainAirstrikeProjectile1.prefab");
