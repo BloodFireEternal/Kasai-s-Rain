@@ -24,6 +24,7 @@ namespace SkillPack
         public const float CorruptedMult = 2f;
         public const float Recovery = 0.45f;
 
+        public static GameObject TracerFx;
         public static void Register()
         {
             var body = Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBody.prefab");
@@ -36,6 +37,25 @@ namespace SkillPack
             Def.mustKeyPress = false;
             Def.isCombatSkill = true;
             Def.icon = EmbeddedIcon("Evaporate.png") ?? Plugin.IconOf("RoR2/DLC1/VoidSurvivor/FireHandBeam.asset");
+            try
+            {
+                var trc = Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamCorrupt.prefab");
+                if (trc)
+                {
+                    TracerFx = PrefabAPI.InstantiateClone(trc, "EvaporateBeamTracer", false);
+                    XiColor.RecolorObject(TracerFx, Light);
+                    foreach (var lr in TracerFx.GetComponentsInChildren<LineRenderer>(true))
+                    {
+                        var gr = new Gradient();
+                        gr.SetKeys(new[] { new GradientColorKey(Light(Color.white), 0f), new GradientColorKey(Light(Color.white), 1f) },
+                                   new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) });
+                        lr.colorGradient = gr;
+                    }
+                    if (TracerFx.GetComponent<EffectComponent>()) ContentAddition.AddEffect(TracerFx);
+                    else Plugin.Log.LogWarning("Evaporate tracer clone has no EffectComponent");
+                }
+            }
+            catch (System.Exception ex) { Plugin.Log.LogWarning("Evaporate tracer clone: " + ex.Message); }
             var loc = body.GetComponent<SkillLocator>();
             Plugin.AddVariant(body, loc.primary, Def);
 
@@ -261,8 +281,7 @@ namespace SkillPack
 
             try
             {
-                var tr = Plugin.Load<GameObject>(corrupted ? "RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamCorrupt.prefab" : "RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamTracer.prefab")
-                         ?? Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamTracer.prefab");
+                var tr = EvaporateSkill.TracerFx ?? Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamCorrupt.prefab");
                 if (tr)
                 {
                     Vector3 s0 = beamStart;

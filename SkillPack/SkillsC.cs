@@ -37,6 +37,22 @@ namespace SkillPack
                 var tb = t ? t.GetComponent<CharacterBody>() : null;
                 if (!tb) return;
                 tb.AddTimedBuff(Kit.FuelDebuff, 5f, 99);
+                try
+                {
+                    var mt = tb.modelLocator ? tb.modelLocator.modelTransform : null;
+                    var model = mt ? mt.GetComponent<CharacterModel>() : null;
+                    var m0 = Plugin.Load<Material>("RoR2/Base/Common/matEnergyShield.mat");
+                    if (model && m0)
+                    {
+                        var m = new Material(m0);
+                        foreach (var pn in new[] { "_TintColor", "_Color", "_EmColor" }) if (m.HasProperty(pn)) m.SetColor(pn, new Color(0.5f, 0.15f, 0.8f, 1f));
+                        var ov = tb.gameObject.AddComponent<TemporaryOverlay>();
+                        ov.duration = 5f; ov.animateShaderAlpha = true; ov.alphaCurve = AnimationCurve.EaseInOut(0f, 0.8f, 1f, 0f);
+                        ov.destroyComponentOnEnd = true; ov.originalMaterial = m; ov.AddToCharacerModel(model);
+                    }
+                }
+                catch (System.Exception e) { Plugin.Log.LogWarning("Fuel overlay: " + e.Message); }
+                Plugin.Log.LogInfo("Fuel applied to " + tb.name + ", stacks " + tb.GetBuffCount(Kit.FuelDebuff));
                 var vsc = o.GetComponent<VoidSurvivorController>();
                 if (vsc) vsc.AddCorruption(15f);
                 Kit.Fx("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamImpact.prefab", tb.corePosition, 1.2f);
@@ -211,15 +227,6 @@ namespace SkillPack
             base.OnEnter();
             if (isAuthority) Op("scrape", Vector3.zero, Vector3.zero, Duration);
             PlayEsc("RoR2/DLC1/VoidSurvivor/EntityStates.VoidSurvivor.Weapon.ChargeHandBeam.asset", "ChargeHandBeam", 0.4f);
-            Kit.Fx("RoR2/Base/Nullifier/NullifierDeathBombExplosion.prefab", characterBody.corePosition, 0.5f);
-            var wrap = Plugin.Load<GameObject>("RoR2/Base/Nullifier/NullifierDeathBombGhost.prefab");
-            if (wrap)
-            {
-                wrapFx = Object.Instantiate(wrap, characterBody.corePosition, Quaternion.identity, transform);
-                foreach (var c in wrapFx.GetComponentsInChildren<ProjectileGhostController>(true)) Destroy(c);
-                foreach (var c in wrapFx.GetComponentsInChildren<ObjectScaleCurve>(true)) Destroy(c);
-                wrapFx.transform.localScale = Vector3.one * 1.5f;
-            }
             if (characterBody.hurtBoxGroup) characterBody.hurtBoxGroup.hurtBoxesDeactivatorCounter++;
             oldLayer = gameObject.layer;
             gameObject.layer = LayerIndex.fakeActor.intVal;
@@ -229,7 +236,14 @@ namespace SkillPack
             {
                 var mt = GetModelTransform();
                 var model = mt ? mt.GetComponent<CharacterModel>() : null;
-                var src = Plugin.Load<Material>("RoR2/DLC1/MissileVoid/matEnergyShieldVoid.mat") ?? Plugin.Load<Material>("RoR2/Base/Common/matEnergyShield.mat");
+                var src0 = Plugin.Load<Material>("RoR2/Base/Common/matEnergyShield.mat") ?? Plugin.Load<Material>("RoR2/DLC1/MissileVoid/matEnergyShieldVoid.mat");
+                Material src = null;
+                if (src0)
+                {
+                    src = new Material(src0);
+                    foreach (var pn in new[] { "_TintColor", "_Color", "_EmColor" })
+                        if (src.HasProperty(pn)) src.SetColor(pn, new Color(0.55f, 0.2f, 0.9f, 1f));
+                }
                 if (model && src)
                 {
                     overlay = gameObject.AddComponent<TemporaryOverlay>();
@@ -251,9 +265,7 @@ namespace SkillPack
                 gameObject.layer = oldLayer;
                 if (characterMotor) characterMotor.Motor.RebuildCollidableLayers();
             }
-            if (wrapFx) Destroy(wrapFx);
             if (overlay) { overlay.RemoveFromCharacterModel(); Destroy(overlay); }
-            Kit.Fx("RoR2/Base/Nullifier/NullifierDeathBombExplosion.prefab", characterBody.corePosition, 0.5f);
             base.OnExit();
         }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
@@ -280,6 +292,11 @@ namespace SkillPack
             search.RefreshCandidates();
             HurtBox best = null;
             foreach (var h in search.GetResults()) { if (h && h.healthComponent && h.healthComponent.alive) { best = h; break; } }
+            if (!best)   // wider fallback: nearest living enemy roughly in front
+            {
+                search.maxAngleFilter = 40f; search.RefreshCandidates();
+                foreach (var h in search.GetResults()) { if (h && h.healthComponent && h.healthComponent.alive) { best = h; break; } }
+            }
             Plugin.Log.LogInfo("Fuel: target " + (best ? best.healthComponent.body.name : "none"));
             if (best)
             {
