@@ -450,44 +450,58 @@ namespace SkillPack
         public static void Register()
         {
             Kit.Reg("RoR2/Base/Merc/MercBody.prefab", "special", "MercPhantomBody", "Phantom Body",
-                "Send a phantom that <style=cIsUtility>dashes through the nearest enemy</style>, then again from where it ends up, and once more, " +
-                "slashing everything in its path for <style=cIsDamage>250% damage</style> each dash.",
+                "Send a phantom that <style=cIsUtility>bounces from enemy to enemy</style> like Blinding Assault, up to 6 times, " +
+                "slashing everything in its path for <style=cIsDamage>250% damage</style> each hop.",
                 typeof(PhantomBodyState), 12f, "RoR2/Base/Merc/MercBodyAssaulter.asset");
             SkillOps.Add("phantom", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Phantom(o, a, b)));
         }
 
+        // Like Blinding Assault: the phantom hops from enemy to enemy, slashing each one it lands on and everything on the way.
         static IEnumerator Phantom(GameObject owner, Vector3 pos, Vector3 dir)
         {
             var body = owner ? owner.GetComponent<CharacterBody>() : null;
             if (!body) yield break;
-            var seen = new HashSet<HealthComponent>();
-            for (int i = 0; i < 3; i++)
+            var visited = new HashSet<HealthComponent>();
+            HealthComponent last = null;
+            for (int i = 0; i < 6; i++)
             {
-                HealthComponent nearest = null; float best = 45f;
-                foreach (var hc in Kit.Enemies(owner, pos, 45f))
+                HealthComponent nearest = null; float best = 40f;
+                foreach (var hc in Kit.Enemies(owner, pos, 40f))
                 {
+                    if (!hc || !hc.alive || visited.Contains(hc) || hc == last) continue;
                     float d = Vector3.Distance(pos, hc.body.corePosition);
-                    if (d < best && d > 1f) { best = d; nearest = hc; }
+                    if (d < best) { best = d; nearest = hc; }
                 }
-                Vector3 end = nearest ? nearest.body.corePosition + (nearest.body.corePosition - pos).normalized * 6f : pos + dir * 25f;
+                if (!nearest && visited.Count > 0 && i < 6)   // everyone has been hit: start another lap, but never the same target twice in a row
+                {
+                    visited.Clear();
+                    foreach (var hc in Kit.Enemies(owner, pos, 40f))
+                    {
+                        if (!hc || !hc.alive || hc == last) continue;
+                        float d = Vector3.Distance(pos, hc.body.corePosition);
+                        if (d < best) { best = d; nearest = hc; }
+                    }
+                }
+                if (!nearest) break;
+                visited.Add(nearest); last = nearest;
+                Vector3 end = nearest.body.corePosition;
                 Vector3 seg = end - pos;
                 float len = seg.magnitude;
-                if (len < 0.1f) break;
-                Vector3 d2 = seg / len;
+                Vector3 d2 = len > 0.1f ? seg / len : dir;
                 Kit.Fx("RoR2/Base/Merc/MercAssaulterEffect.prefab", pos, 1f, Util.QuaternionSafeLookRotation(d2));
                 var hit = new HashSet<HealthComponent>();
-                foreach (var h in Physics.SphereCastAll(pos, 2f, d2, len, LayerIndex.entityPrecise.mask, QueryTriggerInteraction.Collide))
+                foreach (var h in Physics.SphereCastAll(pos, 2f, d2, Mathf.Max(len, 0.1f), LayerIndex.entityPrecise.mask, QueryTriggerInteraction.Collide))
                 {
                     var hb = h.collider.GetComponent<HurtBox>();
                     var hc = hb ? hb.healthComponent : null;
                     if (!hc || !hc.alive || !hit.Add(hc)) continue;
                     if (hc.body.teamComponent.teamIndex == body.teamComponent.teamIndex) continue;
-                    Kit.Hit(hc, owner, body.damage * 2.5f, d2 * 600f);
+                    Kit.Hit(hc, owner, body.damage * 2.5f, d2 * 300f);
                     Kit.Fx("RoR2/Base/Merc/OmniImpactVFXSlashMerc.prefab", hc.body.corePosition, 1f);
                 }
-                Kit.Fx("RoR2/Base/Merc/MercSwordSlash.prefab", Vector3.Lerp(pos, end, 0.5f), 2f, Util.QuaternionSafeLookRotation(d2));
+                Kit.Fx("RoR2/Base/Merc/MercSwordSlash.prefab", end, 2f, Util.QuaternionSafeLookRotation(d2));
                 dir = d2; pos = end;
-                yield return new WaitForSeconds(0.3f);
+                yield return new WaitForSeconds(0.14f);
             }
         }
     }

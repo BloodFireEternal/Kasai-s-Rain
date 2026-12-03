@@ -204,8 +204,11 @@ namespace SkillPack
             var ownerGo = pc ? pc.owner : null;
             var ownerBody = ownerGo ? ownerGo.GetComponent<CharacterBody>() : bouncer;
             if (!ownerBody) return;
-            foreach (var hc in Kit.Enemies(ownerGo ? ownerGo : bouncer.gameObject, transform.position, 20f))
+            foreach (var hc in Kit.Enemies(ownerGo ? ownerGo : bouncer.gameObject, transform.position, 25f))
             {
+                // directional, like the alt Gauntlet: only enemies in the cone the pad faces get shocked
+                if (!hc || !hc.body) continue;
+                if (Vector3.Angle(facing, hc.body.corePosition - transform.position) > 65f) continue;
                 Kit.Hit(hc, ownerGo ? ownerGo : bouncer.gameObject, ownerBody.damage * 2.5f, Vector3.zero, DamageType.Shock5s, 0.5f);
                 if (impactEffect && hc && hc.body)
                     EffectManager.SpawnEffect(impactEffect, new EffectData { origin = hc.body.corePosition, scale = 1f }, true);

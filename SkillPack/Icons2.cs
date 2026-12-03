@@ -51,6 +51,11 @@ namespace SkillPack
                 var smoke = Stock("RoR2/Base/Bandit2/ThrowSmokebomb.asset");
                 if (desperado && smoke) Set("BanditEscapist", IconKit.Map(smoke, IconKit.PaletteOf(desperado)));
 
+                if (LaunchPylonSkill.Def != null)
+                {
+                    var flipped = IconKit.FlipV(Stock("RoR2/Base/Loader/ThrowPylon.asset"));
+                    if (flipped) { LaunchPylonSkill.Def.icon = flipped; IconKit.Dump("LoaderLaunchPylon", flipped); }
+                }
                 Set("CrocoSpew", Stock("RoR2/Base/Croco/CrocoBreath.asset"));
                 Set("VoidBoil", IconKit.Map(Stock("RoR2/DLC1/VoidSurvivor/ChargeMegaBlaster.asset"), c => IconKit.Saturate(c, 1.8f)));
                 Set("VoidScrape", IconKit.Map(Stock("RoR2/DLC1/VoidSurvivor/VoidBlinkUp.asset"), IconKit.GreyPurple));

@@ -35,6 +35,18 @@ namespace SkillPack
             return ToSprite(t);
         }
 
+        // Upside-down copy of an icon.
+        public static Sprite FlipV(Sprite src)
+        {
+            if (!src) return null;
+            var t = Read(src);
+            int w = t.width, h = t.height;
+            var px = t.GetPixels(); var o = new Color[px.Length];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) o[(h - 1 - y) * w + x] = px[y * w + x];
+            t.SetPixels(o); t.Apply();
+            return ToSprite(t);
+        }
+
         // Light yellow version.
         public static Color LightYellow(Color c)
         {
