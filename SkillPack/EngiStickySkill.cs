@@ -38,7 +38,7 @@ namespace SkillPack
             ((Object)Def).name = "EngiStickyGrenades"; Def.skillName = "EngiStickyGrenades";
             Def.skillNameToken = "SKILLPACK_ENGISTICKY_NAME"; Def.skillDescriptionToken = "SKILLPACK_ENGISTICKY_DESC";
             LanguageAPI.Add(Def.skillNameToken, "Sticky Grenades");
-            LanguageAPI.Add(Def.skillDescriptionToken, "Charge and fire grenades that <style=cIsUtility>stick</style> to what they hit. After <style=cIsUtility>1 second</style> they arm: an enemy already in range makes them detonate, otherwise their range shows and <style=cIsDamage>any enemy that enters it sets them off</style>.");
+            LanguageAPI.Add(Def.skillDescriptionToken, "Charge and fire grenades that <style=cIsUtility>stick</style> to what they hit. After <style=cIsUtility>1 second</style> they arm: an enemy already in range makes them detonate, otherwise their range shows and <style=cIsDamage>any enemy that enters it sets them off</style>. Only <style=cIsUtility>8</style> can be active: firing more detonates the oldest.");
             ContentAddition.AddSkillDef(Def);
             var loc = body.GetComponent<SkillLocator>();
             Plugin.AddVariant(body, loc.primary, Def);
@@ -76,6 +76,19 @@ namespace SkillPack
         bool stuck, armed; float stuckAt, armedAt, scan;
         ZoneVisual zone; Vector3 zonePos;
         ProjectileController pc; ProjectileDamage dmg; TeamFilter team;
+
+        static readonly List<StickyGrenadeBehaviour> All = new List<StickyGrenadeBehaviour>();
+        const int MaxActive = 8;
+
+        void Start()
+        {
+            if (!NetworkServer.active) return;
+            All.RemoveAll(x => !x);
+            All.Add(this);
+            // at most 8 per Engineer: the oldest goes off to make room for the new one
+            var mine = All.FindAll(x => x && x.pc && pc && x.pc.owner == pc.owner);
+            while (mine.Count > MaxActive) { var old = mine[0]; mine.RemoveAt(0); old.Explode(); }
+        }
 
         void Awake()
         {
@@ -130,6 +143,6 @@ namespace SkillPack
             Destroy(gameObject);
         }
 
-        void OnDestroy() { if (zone != null) zone.Destroy(); }
+        void OnDestroy() { All.Remove(this); if (zone != null) zone.Destroy(); }
     }
 }

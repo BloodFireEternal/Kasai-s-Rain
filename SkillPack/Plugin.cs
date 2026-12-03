@@ -10,7 +10,7 @@ namespace SkillPack
 {
     [BepInDependency(R2API.R2API.PluginGUID)]
     [BepInDependency(R2API.RecalculateStatsAPI.PluginGUID)]
-    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.6.59")]
+    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.6.60")]
     public class Plugin : BaseUnityPlugin
     {
         public static Plugin Instance;
