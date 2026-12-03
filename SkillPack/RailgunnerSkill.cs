@@ -470,7 +470,7 @@ namespace SkillPack
             Photon = Mk("RailgunnerPhotonAccelerator", "Photon Accelerator",
                 "<style=cIsDamage>Critical chance</style> is converted into <style=cIsUtility>attack speed</style>. You no longer critically strike.", orange);
             Condenser = Mk("RailgunnerPressureCondenser", "Pressure Condenser",
-                "Weakpoints no longer critically strike, but <style=cIsDamage>explode for a weak area of damage</style>. <style=cIsDamage>Critical strikes work normally</style> for all attacks.", blue);
+                "Weakpoints no longer critically strike, but <style=cIsDamage>explode for a weak area of damage</style> (a critical strike makes it 20% larger and barely stronger). <style=cIsDamage>Critical strikes work normally</style> for all attacks.", blue);
 
             GenericSkill gs = null;
             foreach (var g in body.GetComponents<GenericSkill>())
@@ -556,11 +556,11 @@ namespace SkillPack
                     new BlastAttack
                     {
                         attacker = damageInfo.attacker, inflictor = damageInfo.attacker, teamIndex = ab.teamComponent.teamIndex,
-                        position = damageInfo.position, radius = 7f, baseDamage = damageInfo.damage * 0.35f, baseForce = 0f, crit = false,
+                        position = damageInfo.position, radius = damageInfo.crit ? 8.4f : 7f, baseDamage = damageInfo.damage * 0.35f * (damageInfo.crit ? 1.05f : 1f), baseForce = 0f, crit = false,
                         falloffModel = BlastAttack.FalloffModel.None, procCoefficient = 0f, attackerFiltering = AttackerFiltering.NeverHitSelf,
                         damageColorIndex = DamageColorIndex.Default
                     }.Fire();
-                    Kit.Fx("RoR2/DLC1/Railgunner/ImpactRailgun.prefab", damageInfo.position, 1.6f);
+                    Kit.Fx("RoR2/DLC1/Railgunner/ImpactRailgun.prefab", damageInfo.position, damageInfo.crit ? 1.92f : 1.6f);
                 }
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("Pressure Condenser: " + e.Message); }
