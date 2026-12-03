@@ -221,7 +221,7 @@ namespace SkillPack
                 if (glow && muzzle)
                 {
                     chargeGlow = Object.Instantiate(glow, muzzle.position, muzzle.rotation, muzzle);
-                    chargeGlow.transform.localScale = Vector3.one * 0.05f;   // much smaller charge effect
+                    chargeGlow.transform.localScale = Vector3.one * 0.03f;   // sized to match the beam, and kept for the whole channel
                 }
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("Xi Beam charge glow failed: " + e.Message); }
@@ -254,7 +254,6 @@ namespace SkillPack
             {
                 loopStarted = true;
                 beamOn = true;
-                if (chargeGlow) Object.Destroy(chargeGlow);
                 Play("Flamethrower", "Flamethrower.playbackRate", XiSkills.BeamBaseTime, "Gesture, Additive", "Gesture, Override");
             }
 
