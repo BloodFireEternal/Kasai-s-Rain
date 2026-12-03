@@ -265,23 +265,11 @@ namespace SkillPack
                          ?? Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamTracer.prefab");
                 if (tr)
                 {
-                    float w = Mathf.Lerp(EvaporateSkill.BaseRadius, EvaporateSkill.MaxRadius, charge) * mult;
-                    beamObject = Object.Instantiate(tr, beamStart, Quaternion.LookRotation((beamEnd - beamStart).normalized));
-                    foreach (var tc in beamObject.GetComponentsInChildren<Tracer>(true)) { tc.startTransform = null; tc.transform.position = beamStart; }
-                    foreach (var ec in beamObject.GetComponentsInChildren<EffectComponent>(true)) Object.Destroy(ec);
-                    foreach (var lr in beamObject.GetComponentsInChildren<LineRenderer>(true))
-                    {
-                        lr.useWorldSpace = true; lr.positionCount = 2;
-                        lr.SetPosition(0, beamStart); lr.SetPosition(1, beamEnd);
-                        lr.widthMultiplier = w * 0.6f;
-                        lr.textureMode = LineTextureMode.Tile;
-                        foreach (var m2 in lr.materials)
-                            foreach (var pn in new[] { "_TintColor", "_Color" }) if (m2.HasProperty(pn)) m2.SetColor(pn, EvaporateSkill.Light(m2.GetColor(pn)));
-                    }
-                    XiColor.RecolorObject(beamObject, EvaporateSkill.Light);
-                    foreach (var d in beamObject.GetComponentsInChildren<DestroyOnTimer>(true)) Destroy2(d);
-                    startWidth = w * 0.6f; endWidth = startWidth;
-                    Plugin.Log.LogInfo("Evaporate beam tracer spawned, lines=" + beamObject.GetComponentsInChildren<LineRenderer>(true).Length);
+                    Vector3 s0 = beamStart;
+                    var cl = GetModelChildLocator(); var mz = cl ? cl.FindChild("MuzzleHandBeam") : null;
+                    if (mz) s0 = mz.position;
+                    EffectManager.SpawnEffect(tr, new EffectData { origin = beamEnd, start = s0, scale = Mathf.Lerp(1f, 2.5f, charge) * mult }, false);
+                    Plugin.Log.LogInfo("Evaporate tracer spawned " + s0 + " -> " + beamEnd);
                 }
             }
             catch (System.Exception ex) { Plugin.Log.LogWarning("Evaporate beam: " + ex.Message); }

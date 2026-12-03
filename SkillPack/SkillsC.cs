@@ -24,7 +24,7 @@ namespace SkillPack
                 typeof(BoilState), 6f, "RoR2/DLC1/VoidSurvivor/FireCorruptBeam.asset");
             Kit.Reg(Body, "utility", "VoidScrape", "Scrape",
                 "Become <style=cIsUtility>intangible</style> for 4s: enemies ignore you, nothing collides with you, and a void implosion wraps around you. When it ends you can be targeted and collided with again.",
-                typeof(ScrapeState), 12f, "RoR2/DLC1/VoidSurvivor/FireCorruptBeam.asset", "Body", false);
+                typeof(ScrapeState), 12f, "RoR2/DLC1/VoidSurvivor/FireCorruptBeam.asset", "Weapon", false);
             Kit.Reg(Body, "special", "VoidFuel", "Fuel",
                 "Cripple an enemy: <style=cIsUtility>-5% movement, damage, attack speed and jump height</style> for 5s, stacking. Grants <style=cIsVoid>15% void meter</style>.",
                 typeof(FuelState), 3f, "RoR2/DLC1/VoidSurvivor/FireCorruptBeam.asset");
@@ -141,6 +141,20 @@ namespace SkillPack
             var body = owner ? owner.GetComponent<CharacterBody>() : null;
             if (!body) yield break;
             float radius = corrupted ? 14f : 9f, interval = corrupted ? 0.25f : 0.5f, t = 0f;
+            GameObject zone = null;
+            try
+            {
+                var zp = Plugin.Load<GameObject>("RoR2/Base/Common/TeamAreaIndicator, FullSphere.prefab");
+                var zm = Plugin.Load<Material>("RoR2/Base/Nullifier/matNullifierZoneAreaIndicator.mat");
+                if (zp)
+                {
+                    zone = Object.Instantiate(zp, c, Quaternion.identity);
+                    zone.transform.localScale = Vector3.one * radius;
+                    foreach (var tc in zone.GetComponentsInChildren<TeamAreaIndicator>(true)) Object.Destroy(tc);
+                    if (zm) foreach (var r in zone.GetComponentsInChildren<Renderer>(true)) { var ms = new Material[r.sharedMaterials.Length]; for (int i = 0; i < ms.Length; i++) ms[i] = zm; r.sharedMaterials = ms; }
+                }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Boil zone: " + e.Message); }
             while (t < 6f)
             {
                 var o = Random.insideUnitCircle * radius * 0.9f;
@@ -150,6 +164,7 @@ namespace SkillPack
                 t += interval;
                 yield return new WaitForSeconds(interval);
             }
+            if (zone) Object.Destroy(zone);
         }
     }
 
@@ -190,11 +205,21 @@ namespace SkillPack
     public class ScrapeState : KState
     {
         const float Duration = 4f;
-        int oldLayer; TemporaryOverlay overlay; bool changed;
+        int oldLayer; TemporaryOverlay overlay; bool changed; GameObject wrapFx;
         public override void OnEnter()
         {
             base.OnEnter();
-            if (isAuthority) Op("scrape", Vector3.zero, Vector3.zero, Duration + 0.3f);
+            if (isAuthority) Op("scrape", Vector3.zero, Vector3.zero, Duration);
+            PlayEsc("RoR2/DLC1/VoidSurvivor/EntityStates.VoidSurvivor.Weapon.ChargeHandBeam.asset", "ChargeHandBeam", 0.4f);
+            Kit.Fx("RoR2/Base/Nullifier/NullifierDeathBombExplosion.prefab", characterBody.corePosition, 0.5f);
+            var wrap = Plugin.Load<GameObject>("RoR2/Base/Nullifier/NullifierDeathBombGhost.prefab");
+            if (wrap)
+            {
+                wrapFx = Object.Instantiate(wrap, characterBody.corePosition, Quaternion.identity, transform);
+                foreach (var c in wrapFx.GetComponentsInChildren<ProjectileGhostController>(true)) Destroy(c);
+                foreach (var c in wrapFx.GetComponentsInChildren<ObjectScaleCurve>(true)) Destroy(c);
+                wrapFx.transform.localScale = Vector3.one * 1.5f;
+            }
             if (characterBody.hurtBoxGroup) characterBody.hurtBoxGroup.hurtBoxesDeactivatorCounter++;
             oldLayer = gameObject.layer;
             gameObject.layer = LayerIndex.fakeActor.intVal;
@@ -208,7 +233,7 @@ namespace SkillPack
                 if (model && src)
                 {
                     overlay = gameObject.AddComponent<TemporaryOverlay>();
-                    overlay.duration = Duration; overlay.animateShaderAlpha = true;
+                    overlay.duration = Duration + 5f; overlay.animateShaderAlpha = true;
                     overlay.alphaCurve = AnimationCurve.Constant(0f, 1f, 1f);
                     overlay.destroyComponentOnEnd = true;
                     overlay.originalMaterial = src;
@@ -226,7 +251,9 @@ namespace SkillPack
                 gameObject.layer = oldLayer;
                 if (characterMotor) characterMotor.Motor.RebuildCollidableLayers();
             }
-            if (overlay) Destroy(overlay);
+            if (wrapFx) Destroy(wrapFx);
+            if (overlay) { overlay.RemoveFromCharacterModel(); Destroy(overlay); }
+            Kit.Fx("RoR2/Base/Nullifier/NullifierDeathBombExplosion.prefab", characterBody.corePosition, 0.5f);
             base.OnExit();
         }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
@@ -237,22 +264,34 @@ namespace SkillPack
         public override void OnEnter()
         {
             base.OnEnter();
-            StartAimMode(0.5f, false);
-            TryPlay(new[] { "Gesture, Override" }, new[] { "FireHandBeam" }, 0.4f);
-            if (isAuthority)
+            StartAimMode(0.6f, false);
+            if (!PlayEsc("RoR2/DLC1/VoidSurvivor/EntityStates.VoidSurvivor.Weapon.FireHandBeam.asset", "FireHandBeam", 0.4f))
+                TryPlay(new[] { "Gesture, Override" }, new[] { "FireHandBeam", "ChargeHandBeam" }, 0.4f);
+            var mf = Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamMuzzleflash.prefab");
+            if (mf) EffectManager.SimpleMuzzleFlash(mf, gameObject, "MuzzleHandBeam", false);
+            if (!isAuthority) return;
+            var ray = GetAimRay();
+            var search = new BullseyeSearch
             {
-                var ray = GetAimRay();
-                CharacterBody best = null; float bd = 999f;
-                foreach (var h in Physics.SphereCastAll(ray, 1.5f, 45f, LayerIndex.entityPrecise.mask, QueryTriggerInteraction.Collide))
-                {
-                    var hb = h.collider.GetComponent<HurtBox>();
-                    var hc = hb ? hb.healthComponent : null;
-                    if (!hc || !hc.alive || hc.body.teamComponent.teamIndex == characterBody.teamComponent.teamIndex) continue;
-                    if (h.distance < bd) { bd = h.distance; best = hc.body; }
-                }
-                if (best) Op("fuel", Vector3.zero, Vector3.zero, 0f, 0f, best.gameObject);
-                else if (activatorSkillSlot) activatorSkillSlot.AddOneStock();
+                teamMaskFilter = TeamMask.GetEnemyTeams(characterBody.teamComponent.teamIndex),
+                filterByLoS = false, searchOrigin = ray.origin, searchDirection = ray.direction,
+                sortMode = BullseyeSearch.SortMode.Angle, maxDistanceFilter = 70f, maxAngleFilter = 12f
+            };
+            search.RefreshCandidates();
+            HurtBox best = null;
+            foreach (var h in search.GetResults()) { if (h && h.healthComponent && h.healthComponent.alive) { best = h; break; } }
+            Plugin.Log.LogInfo("Fuel: target " + (best ? best.healthComponent.body.name : "none"));
+            if (best)
+            {
+                Vector3 start = ray.origin;
+                var m = Muz("MuzzleHandBeam");
+                if (m) start = m.position;
+                Vector3 end = best.healthComponent.body.corePosition;
+                var tr = Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamTracer.prefab");
+                if (tr) EffectManager.SpawnEffect(tr, new EffectData { origin = end, start = start }, false);
+                Op("fuel", Vector3.zero, Vector3.zero, 0f, 0f, best.healthComponent.body.gameObject);
             }
+            else if (activatorSkillSlot) activatorSkillSlot.AddOneStock();
         }
         public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.4f) outer.SetNextStateToMain(); }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
