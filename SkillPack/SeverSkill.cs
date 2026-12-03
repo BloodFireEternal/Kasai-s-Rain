@@ -62,16 +62,20 @@ namespace SkillPack
 
             var pc = Projectile.GetComponent<ProjectileController>();
             var visual = Plugin.Load<GameObject>("RoR2/Base/Huntress/HuntressGlaiveOrbEffect.prefab");
-            if (pc && visual)
+            if (pc) pc.ghostPrefab = null;   // the glaive model is a child of the projectile, not a separate ghost
+            if (visual)
             {
-                var ghost = PrefabAPI.InstantiateClone(visual, "SeverGlaiveGhost", false);
-                // It is an effect prefab; turn it into a projectile ghost.
-                foreach (var wanted in new[] { "OrbEffect", "VFXAttributes", "EffectComponent", "DestroyOnTimer", "ShakeEmitter" })
-                    foreach (var mb in ghost.GetComponentsInChildren<MonoBehaviour>(true))
+                var model = Object.Instantiate(visual, Projectile.transform);   // child of the prefab clone
+                model.name = "SeverGlaiveModel";
+                model.transform.localPosition = Vector3.zero;
+                model.transform.localRotation = Quaternion.identity;
+                // Effect prefab -> plain visual: drop the effect/orb scripts, keep meshes, trails and particles.
+                foreach (var wanted in new[] { "OrbEffect", "VFXAttributes", "EffectComponent", "DestroyOnTimer", "ShakeEmitter", "DestroyOnParticleEnd" })
+                    foreach (var mb in model.GetComponentsInChildren<MonoBehaviour>(true))
                         if (mb && mb.GetType().Name == wanted) Object.DestroyImmediate(mb);
-                if (!ghost.GetComponent<ProjectileGhostController>()) ghost.AddComponent<ProjectileGhostController>();
-                ghost.transform.localScale *= Scale;
-                pc.ghostPrefab = ghost;
+                foreach (var r in model.GetComponentsInChildren<Renderer>(true)) r.enabled = true;
+                model.SetActive(true);
+                Plugin.Log.LogInfo("Sever glaive model renderers: " + model.GetComponentsInChildren<Renderer>(true).Length);
             }
             else Plugin.Log.LogError("Sever: Laser Glaive visual not found.");
             Projectile.transform.localScale *= Scale;
@@ -129,13 +133,14 @@ namespace SkillPack
     // then accelerates home toward the Huntress and is caught.
     public class SeverGlaive : MonoBehaviour
     {
-        const float Lifetime = 6f, CatchRadius = 2.5f, WallMargin = 0.5f, SpinDegPerSec = 1080f;
+        const float Lifetime = 9f, CatchRadius = 2.5f, WallMargin = 0.5f, SpinDegPerSec = 1080f;
 
         ProjectileController pc;
         Rigidbody rb;
         Vector3 dir, startPos;
         float v, baseDecel, age;
-        bool returning;
+        bool returning; float hang;
+        const float HangTime = 1f, ReturnAccel = 70f;
 
         void Start()
         {
@@ -178,7 +183,7 @@ namespace SkillPack
                 }
 
                 v -= a * dt;
-                if (v <= 0.5f) { returning = true; v = 0f; }
+                if (v <= 0.5f) { v = 0f; hang += dt; if (hang >= HangTime) returning = true; }   // hangs in the air, spinning
                 else Move(pos + dir * v * dt);
             }
             else
@@ -187,7 +192,7 @@ namespace SkillPack
                 Vector3 home = body ? body.corePosition : owner.transform.position;
                 Vector3 to = home - pos;
                 if (to.magnitude <= CatchRadius) { Destroy(gameObject); return; }   // caught
-                v = Mathf.Min(v + baseDecel * dt, SeverSkill.Speed);
+                v = Mathf.Min(v + ReturnAccel * dt, SeverSkill.Speed + 10f);
                 Move(pos + to.normalized * v * dt);
             }
         }

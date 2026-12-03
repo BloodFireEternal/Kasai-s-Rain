@@ -17,6 +17,7 @@ namespace SkillPack
         public static SkillDef Bolt, Beam, Barrier;
         public static GameObject BarrierPrefab;
         public const float BarrierDuration = 3f, BarrierCooldown = 10f;
+        public static int BoltShots;
         public static GameObject BoltProjectile;
         public static BuffDef ArmorBuff;
 
@@ -96,14 +97,10 @@ namespace SkillPack
             var src = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiBubbleShield.prefab");
             if (!src) { Plugin.Log.LogError("Engineer bubble shield prefab not found, Xi Barrier has no barrier."); return; }
 
-            BarrierPrefab = PrefabAPI.InstantiateClone(src, "XiBarrier", true);
-            foreach (var esm in BarrierPrefab.GetComponents<EntityStateMachine>())
-            {
-                esm.initialStateType = new SerializableEntityStateType(typeof(XiBarrierMainState));
-                esm.mainStateType = new SerializableEntityStateType(typeof(XiBarrierMainState));
-            }
+            BarrierPrefab = PrefabAPI.InstantiateClone(src, "XiBarrier", true);   // the Engineer's own bubble, unchanged
             if (!BarrierPrefab.GetComponent<NetworkedBodyAttachment>()) BarrierPrefab.AddComponent<NetworkedBodyAttachment>();
-            ContentAddition.AddEntityState(typeof(XiBarrierMainState), out _);
+            var timer = BarrierPrefab.GetComponent<DestroyOnTimer>() ?? BarrierPrefab.AddComponent<DestroyOnTimer>();
+            timer.duration = BarrierDuration;
         }
 
         // Reuse an existing skill's icon: the first variant whose name contains any hint; if none matches, the variant at fallbackIndex.
@@ -167,9 +164,11 @@ namespace SkillPack
             base.OnEnter();
             duration = XiSkills.BoltInterval / attackSpeedStat;
             StartAimMode(2f, false);
-            Play("FireGauntlet", "FireGauntlet.playbackRate", duration, "Gesture, Additive", "Gesture, Override");
+            string hand = (XiSkills.BoltShots++ % 2 == 0) ? "Left" : "Right";
+            if (!Play("FireGauntlet" + hand, "FireGauntlet.playbackRate", duration, "Gesture, Additive", "Gesture, Override"))
+                Play("Cast1" + hand, "FireGauntlet.playbackRate", duration, "Gesture, Additive", "Gesture, Override");
             var flash = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/MuzzleflashMinorConstruct.prefab");
-            if (flash) EffectManager.SimpleMuzzleFlash(flash, gameObject, "MuzzleLeft", false);
+            if (flash) EffectManager.SimpleMuzzleFlash(flash, gameObject, "Muzzle" + hand, false);
             if (isAuthority && XiSkills.BoltProjectile)
             {
                 Ray aim = GetAimRay();
@@ -195,12 +194,15 @@ namespace SkillPack
         float tickTimer, drainTimer;
         GameObject chargeGlow, beamObject;
         LineRenderer line;
-        bool loopStarted;
+        Vector3 beamEnd;
+        bool loopStarted, beamOn;
+        Material lineMat;
+        const float EntryTime = 0.4f, BeamWidth = 0.16f;
 
         public override void OnEnter()
         {
             base.OnEnter();
-            Play("PrepFlamethrower", "PrepFlamethrower.playbackRate", 0.25f, "Gesture, Additive", "Gesture, Override");
+            Play("PrepFlamethrower", "Flamethrower.playbackRate", EntryTime, "Gesture, Additive", "Gesture, Override");
             try
             {
                 var glow = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/LaserMajorConstruct.prefab");
@@ -208,7 +210,7 @@ namespace SkillPack
                 if (glow && muzzle)
                 {
                     chargeGlow = Object.Instantiate(glow, muzzle.position, muzzle.rotation, muzzle);
-                    chargeGlow.transform.localScale = Vector3.one * 0.12f;   // much smaller charge effect
+                    chargeGlow.transform.localScale = Vector3.one * 0.05f;   // much smaller charge effect
                 }
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("Xi Beam charge glow failed: " + e.Message); }
@@ -217,11 +219,11 @@ namespace SkillPack
             line = beamObject.AddComponent<LineRenderer>();
             line.positionCount = 2;
             line.useWorldSpace = true;
-            line.widthMultiplier = 0.45f;
+            line.widthMultiplier = BeamWidth;
             line.numCapVertices = 4;
             line.textureMode = LineTextureMode.Stretch;
             var mat = Plugin.Load<Material>("RoR2/DLC1/MajorAndMinorConstruct/matMajorConstructBeam.mat");
-            if (mat) line.sharedMaterial = mat;
+            if (mat) { lineMat = new Material(mat); line.sharedMaterial = lineMat; }
             line.startColor = line.endColor = new Color(1f, 0.85f, 0.15f, 1f);
             line.enabled = false;
         }
@@ -231,9 +233,17 @@ namespace SkillPack
             base.FixedUpdate();
             StartAimMode(0.5f, false);
 
-            if (!loopStarted && fixedAge >= 0.25f)
+            // Hold first: the charge pose plays, nothing is drawn and nothing is hit until the entry time is over.
+            if (fixedAge < EntryTime)
+            {
+                if (isAuthority && !inputBank.skill4.down) outer.SetNextStateToMain();
+                return;
+            }
+            if (!loopStarted)
             {
                 loopStarted = true;
+                beamOn = true;
+                if (chargeGlow) Object.Destroy(chargeGlow);
                 Play("Flamethrower", "Flamethrower.playbackRate", XiSkills.BeamBaseTime, "Gesture, Additive", "Gesture, Override");
             }
 
@@ -244,6 +254,7 @@ namespace SkillPack
             int mask = LayerIndex.world.mask | LayerIndex.entityPrecise.mask;
             if (Physics.Raycast(aim.origin, aim.direction, out var hit, XiSkills.BeamRange, mask, QueryTriggerInteraction.Ignore)) end = hit.point;
             if (line) { line.enabled = true; line.SetPosition(0, start); line.SetPosition(1, end); }
+            beamEnd = end;
 
             tickTimer -= Time.fixedDeltaTime;
             if (tickTimer <= 0f && isAuthority)
@@ -280,6 +291,16 @@ namespace SkillPack
                     else new XiDrainMessage(gameObject).Send(R2API.Networking.NetworkDestination.Server);
                 }
             }
+        }
+
+        // Animate the beam every frame: a flowing texture and a throbbing width.
+        public override void Update()
+        {
+            base.Update();
+            if (!beamOn || !line) return;
+            float t = Time.time;
+            line.widthMultiplier = BeamWidth * (1f + 0.35f * Mathf.Sin(t * 40f));
+            if (lineMat) lineMat.mainTextureOffset = new Vector2(-t * 3f, 0f);
         }
 
         public override void OnExit()
@@ -333,21 +354,5 @@ namespace SkillPack
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Any;
     }
 
-    // Replaces the Engineer shield's own states: projectile deletion on for 3s, then it is removed.
-    public class XiBarrierMainState : EntityState
-    {
-        public override void OnEnter()
-        {
-            base.OnEnter();
-            // Turn on the shield's projectile-deleting behaviour. Matched by name since its exact type is not known.
-            foreach (var mb in gameObject.GetComponentsInChildren<MonoBehaviour>(true))
-                if (mb && mb.GetType().Name.Contains("Delet")) mb.enabled = true;
-        }
-
-        public override void FixedUpdate()
-        {
-            base.FixedUpdate();
-            if (NetworkServer.active && fixedAge >= XiSkills.BarrierDuration) Destroy(gameObject);
-        }
     }
 }

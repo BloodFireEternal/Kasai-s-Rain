@@ -50,28 +50,35 @@ namespace SkillPack
 
             Projectile = PrefabAPI.InstantiateClone(src, "LaunchPylon", true);
 
-            // Drop the pylon's own floating/zapping behaviours; the pad drives itself.
-            // Components depend on each other (e.g. the beam controller needs ProjectileDamage), so remove dependents first.
+            // Keep the pylon's own projectile physics (it is thrown and then floats in mid-air, like the real one).
+            // Only the lightning-beam attack on enemies is removed.
             foreach (var c in Projectile.GetComponents<MonoBehaviour>())
-                if (c && c.GetType().Namespace == "RoR2.Projectile" && c.GetType() != typeof(ProjectileController)
-                    && c.GetType() != typeof(ProjectileDamage) && c.GetType() != typeof(ProjectileNetworkTransform))
-                    Object.DestroyImmediate(c);
+                if (c && c.GetType().Name == "ProjectileProximityBeamController") Object.DestroyImmediate(c);
+            var simple = Projectile.GetComponent<ProjectileSimple>();
+            if (simple) simple.lifetime = PadLifetime;
 
-            // Same model as the pylon, upside down. The flip is on the visual only, so the pad itself stays level.
+            // Find which end of the model glows (where its particles and lights sit), so it can be turned glow-side up.
             var pc = Projectile.GetComponent<ProjectileController>();
             var ghostSrc = (pc && pc.ghostPrefab) ? pc.ghostPrefab : Plugin.Load<GameObject>("RoR2/Base/Loader/LoaderPylonGhost.prefab");
-            if (pc && ghostSrc)
+            if (ghostSrc)
             {
-                var ghost = PrefabAPI.InstantiateClone(ghostSrc, "LaunchPylonGhost", false);
-                foreach (Transform child in ghost.transform)
-                    if (child.GetComponentInChildren<Renderer>(true))
-                        child.localRotation = Quaternion.Euler(180f, 0f, 0f) * child.localRotation;
-                pc.ghostPrefab = ghost;
+                var probe = Object.Instantiate(ghostSrc);
+                probe.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                Vector3 glow = Vector3.zero; int n = 0;
+                foreach (var ps in probe.GetComponentsInChildren<ParticleSystem>(true)) { glow += ps.transform.position; n++; }
+                foreach (var l in probe.GetComponentsInChildren<Light>(true)) { glow += l.transform.position; n++; }
+                Vector3 body = Vector3.zero; int m = 0;
+                foreach (var r in probe.GetComponentsInChildren<MeshRenderer>(true)) { body += r.bounds.center; m++; }
+                if (n > 0 && m > 0) { var d = glow / n - body / m; if (d.magnitude > 0.01f) GlowLocal = d.normalized; }
+                Object.Destroy(probe);
+                Plugin.Log.LogInfo("Launch Pylon glow direction (model space): " + GlowLocal);
             }
 
             Projectile.AddComponent<LaunchPad>();
             ContentAddition.AddProjectile(Projectile);
         }
+
+        public static Vector3 GlowLocal = Vector3.up;
     }
 
     // Same throw animation as the Loader's own pylon throw (the sound name is not known, so none is played).
@@ -85,6 +92,9 @@ namespace SkillPack
             duration = 0.6f / attackSpeedStat;
             fireTime = 0.3f * duration;
             StartAimMode(2f, false);
+            if (!string.IsNullOrEmpty(EntityStates.Loader.ThrowPylon.soundString)) Util.PlaySound(EntityStates.Loader.ThrowPylon.soundString, gameObject);
+            if (EntityStates.Loader.ThrowPylon.muzzleflashObject)
+                EffectManager.SimpleMuzzleFlash(EntityStates.Loader.ThrowPylon.muzzleflashObject, gameObject, EntityStates.Loader.ThrowPylon.muzzleString, false);
             // The exact animation name is not among the game's string literals, so use the first state the Loader's animator really has.
             var anim = GetModelAnimator();
             if (anim)
@@ -111,63 +121,54 @@ namespace SkillPack
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
     }
 
-    // Server-side. Flies in an arc, lands on the ground, then launches friendly bodies that step on it.
+    // Server-side. The pylon flies and floats on its own physics; this turns it glow-side up (or away from the
+    // closest surface within 15m) and launches friendly bodies that touch it.
     public class LaunchPad : MonoBehaviour
     {
+        const float SurfaceRange = 15f;
         ProjectileController pc;
-        Rigidbody rb;
-        Vector3 velocity;
-        bool landed;
-        float age;
+        float age, orientTimer;
         readonly Dictionary<CharacterBody, float> lastLaunch = new Dictionary<CharacterBody, float>();
         GameObject impactEffect;
 
         void Start()
         {
             pc = GetComponent<ProjectileController>();
-            rb = GetComponent<Rigidbody>();
-            if (rb) { rb.isKinematic = true; rb.useGravity = false; }
-            velocity = transform.forward * LaunchPylonSkill.ThrowSpeed;
             impactEffect = Plugin.Load<GameObject>("RoR2/Base/Lightning/LightningStrikeImpact.prefab");
         }
 
         void FixedUpdate()
         {
             if (!NetworkServer.active) return;
-            float dt = Time.fixedDeltaTime;
-            age += dt;
-            if (age > LaunchPylonSkill.PadLifetime + 5f || (landed && age > LaunchPylonSkill.PadLifetime)) { Destroy(gameObject); return; }
+            age += Time.fixedDeltaTime;
+            if (age > LaunchPylonSkill.PadLifetime) { Destroy(gameObject); return; }
 
-            if (!landed) Fly(dt); else Pulse();
+            orientTimer -= Time.fixedDeltaTime;
+            if (orientTimer <= 0f) { orientTimer = 0.25f; Orient(); }
+            if (age > 0.3f) Pulse();
         }
 
-        void Fly(float dt)
+        // Glow side points away from the closest surface within 15m; with none that close, straight up.
+        void Orient()
         {
-            velocity += Physics.gravity * dt;
-            Vector3 pos = transform.position, step = velocity * dt;
-            if (Physics.Raycast(pos, step.normalized, out var hit, step.magnitude + 0.3f, LayerIndex.world.mask, QueryTriggerInteraction.Ignore))
-            {
-                landed = true;
-                age = 0f;                                          // the pad's 20s starts when it lands
-                Move(hit.point);
-                transform.rotation = Quaternion.FromToRotation(Vector3.up, hit.normal);   // stands on the surface
-            }
-            else Move(pos + step);
+            Vector3 up = Vector3.up;
+            float best = SurfaceRange;
+            foreach (var d in new[] { Vector3.down, Vector3.up, Vector3.left, Vector3.right, Vector3.forward, Vector3.back })
+                if (Physics.Raycast(transform.position, d, out var hit, SurfaceRange, LayerIndex.world.mask, QueryTriggerInteraction.Ignore) && hit.distance < best)
+                { best = hit.distance; up = hit.normal; }
+            transform.rotation = Quaternion.FromToRotation(LaunchPylonSkill.GlowLocal, up);
         }
 
-        // Launch every friendly body standing on the pad.
+        // Launch every friendly body that touches the pylon.
         void Pulse()
         {
-            var owner = pc ? pc.owner : null;
             var teamFilter = GetComponent<TeamFilter>();
             TeamIndex team = teamFilter ? teamFilter.teamIndex : TeamIndex.Player;
-
             foreach (var tc in TeamComponent.GetTeamMembers(team))
             {
                 var body = tc.body;
                 if (!body || !body.healthComponent || !body.healthComponent.alive) continue;
-                Vector3 d = body.footPosition - transform.position;
-                if (new Vector2(d.x, d.z).magnitude > LaunchPylonSkill.PadRadius || d.y < -1f || d.y > 2.5f) continue;
+                if ((body.corePosition - transform.position).magnitude > LaunchPylonSkill.PadRadius) continue;
                 if (lastLaunch.TryGetValue(body, out float t) && Time.time - t < LaunchPylonSkill.PerBodyDelay) continue;
                 lastLaunch[body] = Time.time;
                 Launch(body);
@@ -179,19 +180,15 @@ namespace SkillPack
             var motor = body.characterMotor;
             if (!motor) return;   // only ground-walking bodies are launched
 
-            // Speed needed to reach the target height under the game's gravity, minus any current vertical speed.
+            // Speed needed to reach the target height under the game's gravity. Air control stays on (last argument
+            // false), so the player can steer freely instead of being locked to a path.
             float g = Mathf.Abs(Physics.gravity.y);
             float wanted = Mathf.Sqrt(2f * g * LaunchPylonSkill.LaunchHeight);
             float dv = wanted - motor.velocity.y;
-            body.healthComponent.TakeDamageForce(Vector3.up * dv * motor.mass, true, true);
+            body.healthComponent.TakeDamageForce(Vector3.up * dv * motor.mass, true, false);
 
             if (impactEffect)
                 EffectManager.SpawnEffect(impactEffect, new EffectData { origin = body.footPosition, scale = 2f }, true);
-        }
-
-        void Move(Vector3 p)
-        {
-            if (rb) rb.MovePosition(p); else transform.position = p;
         }
     }
 }

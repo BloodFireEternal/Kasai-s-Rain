@@ -6,7 +6,7 @@ namespace SkillPack
     // The Xi Construct is dark metal with a yellow techno glow, so the Xi skills (icons and barrier) are recolored yellow.
     public static class XiColor
     {
-        public const float Hue = 0.14f;         // yellow
+        public const float Hue = 0.125f;        // deep yellow
         public const float Saturation = 0.9f;
 
         public static void Apply()
@@ -27,7 +27,7 @@ namespace SkillPack
         {
             Color.RGBToHSV(c, out _, out float s, out float v);
             if (s < 0.15f) return c;
-            var o = Color.HSVToRGB(Hue, Mathf.Lerp(s, Saturation, 0.5f), v);
+            var o = Color.HSVToRGB(Hue, Mathf.Lerp(s, Saturation, 0.6f), v * 0.9f);
             o.a = c.a;
             return o;
         }
