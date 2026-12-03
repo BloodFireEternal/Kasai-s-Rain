@@ -293,8 +293,11 @@ namespace SkillPack
             if (simple && simple.stopwatch >= simple.lifetime - 0.1f) return;
             var body = pc.owner.GetComponent<CharacterBody>();
             if (!body || !body.healthComponent || !body.healthComponent.alive) return;
+            // Out-of-bounds / edge deaths: the arrow must have actually struck a surface or enemy, and there must be ground under the landing spot.
+            if (!Physics.CheckSphere(transform.position, 2.5f, LayerIndex.world.mask | LayerIndex.entityPrecise.mask, QueryTriggerInteraction.Ignore)) return;
             Vector3 dir = transform.forward;
             Vector3 dest = transform.position - dir * 1.2f + Vector3.up * 0.3f;
+            if (!Physics.Raycast(dest + Vector3.up * 1f, Vector3.down, 150f, LayerIndex.world.mask)) return;
             Kit.Fx("RoR2/Base/Huntress/HuntressBlinkEffect.prefab", body.corePosition, 1f);
             TeleportHelper.TeleportGameObject(pc.owner, dest);
             Kit.Fx("RoR2/Base/Huntress/HuntressBlinkEffect.prefab", dest, 1f);
