@@ -157,11 +157,11 @@ namespace SkillPack
             foreach (var lr in go.GetComponentsInChildren<LineRenderer>(true)) { lr.startColor = c; lr.endColor = c; }
         }
 
-        // Light purple, brighter than the Corrupted Drown's deep purple.
+        // Purple-black: the Corrupted form's beam, darkened.
         public static Color Light(Color c)
         {
             Color.RGBToHSV(c, out _, out _, out _);
-            var o = Color.HSVToRGB(0.76f, 0.38f, 1f);
+            var o = Color.HSVToRGB(0.76f, 0.85f, 0.42f);   // purple-black, like the Corrupted form's beam darkened
             o.a = c.a;
             return o;
         }
@@ -306,12 +306,6 @@ namespace SkillPack
                     EffectManager.SpawnEffect(tr, new EffectData { origin = beamEnd, start = s0, scale = Mathf.Lerp(1f, 2.5f, charge) * mult }, false);
                     Plugin.Log.LogInfo("Evaporate tracer spawned " + s0 + " -> " + beamEnd);
                 }
-                // The beam itself, drawn with the same material the Xi beam uses (known to render): a wide purple body and a bright core.
-                Vector3 b0 = beamStart;
-                var cl2 = GetModelChildLocator(); var mz2 = cl2 ? cl2.FindChild("MuzzleHandBeam") : null;
-                if (mz2) b0 = mz2.position;
-                float w2 = Mathf.Lerp(EvaporateSkill.BaseRadius, EvaporateSkill.MaxRadius, charge) * mult;
-                EvaporateBeam.Spawn(b0, beamEnd, w2 * 1.3f, EvaporateSkill.Light(Color.white), EvaporateSkill.Recovery);
             }
             catch (System.Exception ex) { Plugin.Log.LogWarning("Evaporate beam: " + ex.Message); }
         }
