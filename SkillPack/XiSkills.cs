@@ -254,9 +254,19 @@ namespace SkillPack
                     maxDistance = XiSkills.BeamRange,
                     radius = 0.4f, smartCollision = true,
                     muzzleName = "MuzzleRight",
-                    hitEffectPrefab = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/OmniExplosionVFXMajorConstruct.prefab"),
                     damageType = DamageType.Generic
                 }.Fire();
+                // Impact blasts are occasional, small and scattered around the hit point rather than one per tick.
+                if (Random.value < 0.2f)
+                {
+                    var fx = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/OmniExplosionVFXMajorConstruct.prefab");
+                    if (fx)
+                        EffectManager.SpawnEffect(fx, new EffectData
+                        {
+                            origin = end + Random.insideUnitSphere * 0.8f,
+                            scale = Random.Range(0.25f, 0.6f)
+                        }, true);
+                }
             }
 
             if (!isAuthority) return;
