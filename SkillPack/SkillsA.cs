@@ -480,7 +480,7 @@ namespace SkillPack
         public static void Register()
         {
             var harpoon = Kit.Reg("RoR2/Base/Loader/LoaderBody.prefab", "secondary", "LoaderHarpoon", "Grappling Harpoon",
-                "Fire a harpoon (range 110m) on a chain that lodges in enemies and surfaces. <style=cIsUtility>If it hits nothing it retracts and refunds the charge</style>. Holds 3 charges. <style=cIsUtility>Small enemies are dragged to you</style>; heavy enemies, bosses and surfaces " +
+                "<style=cIsUtility>Tap</style> to fire a harpoon (range 110m) on a chain that lodges in enemies and surfaces. <style=cIsUtility>If it hits nothing it retracts and refunds the charge</style>. Holds 3 charges. <style=cIsUtility>Small enemies are dragged to you</style>; heavy enemies, bosses and surfaces " +
                 "<style=cIsUtility>weakly drag you</style> instead. <style=cIsDamage>Hold to detach all harpoons</style>, striking each lodged enemy for <style=cIsDamage>200% damage</style> per harpoon.",
                 typeof(FireHarpoonState), 8f, "RoR2/Base/Loader/FireHook.asset", "Weapon", true, true, 3);
             Kit.Try("Harpoon icon", () =>
@@ -499,9 +499,8 @@ namespace SkillPack
             });
             SkillOps.Add("harpoonhit", (o, a, b, f1, f2, t) =>
             {
-                var tb = t ? t.GetComponent<CharacterBody>() : null;
-                var ob = o.GetComponent<CharacterBody>();
-                if (tb && ob) Kit.Hit(tb.healthComponent, o, ob.damage * 2f, a * 500f);
+                Kit.Blast(o, a, 7f, 3f, 600f);
+                Kit.Fx("RoR2/Base/Common/VFX/OmniExplosionVFXQuick.prefab", a, 1.2f);
             });
         }
     }
@@ -614,7 +613,7 @@ namespace SkillPack
 
         public void Add(CharacterBody target, Vector3 point, GameObject head = null)
         {
-            if (lodges.Count >= 6) Remove(lodges[0]);
+            if (lodges.Count >= 3) Explode(lodges[0]);
             var l = new HarpoonLodge { head = head, target = target, point = point, pullsTarget = target && !Kit.IsBoss(target) && GeoLockSkill.IsHeavy(target) == false };
             var go = new GameObject("HarpoonRope");
             l.line = go.AddComponent<LineRenderer>();
@@ -625,22 +624,23 @@ namespace SkillPack
 
         void Remove(HarpoonLodge l) { if (l.head) Destroy(l.head); if (l.line) Destroy(l.line.gameObject); lodges.Remove(l); }
 
-        void Detach()
+        void Explode(HarpoonLodge l)
         {
-            foreach (var l in new List<HarpoonLodge>(lodges))
-            {
-                if (l.target && l.target.healthComponent && l.target.healthComponent.alive)
-                    SkillOps.Send(gameObject, "harpoonhit", (l.target.corePosition - body.corePosition).normalized, Vector3.zero, 0f, 0f, l.target.gameObject);
-                Remove(l);
-            }
+            Vector3 p = l.target ? l.target.corePosition : l.point;
+            if (body) SkillOps.Send(gameObject, "harpoonhit", p, Vector3.zero, 0f, 0f, null);
+            Remove(l);
+        }
+
+        public bool Detach()
+        {
+            bool any = lodges.Count > 0;
+            foreach (var l in new List<HarpoonLodge>(lodges)) Explode(l);
+            return any;
         }
 
         void FixedUpdate()
         {
             if (!body || !body.hasEffectiveAuthority) return;
-            var input = body.inputBank;
-            if (input && input.skill2.down) hold += Time.fixedDeltaTime; else hold = 0f;
-            if (lodges.Count > 0 && hold > 0.7f) { hold = 0f; Detach(); return; }
             tick += Time.fixedDeltaTime;
             var handT = body.modelLocator && body.modelLocator.modelTransform ? body.modelLocator.modelTransform : transform;
             Vector3 hand = HandPos();
@@ -670,26 +670,39 @@ namespace SkillPack
 
     public class FireHarpoonState : KState
     {
+        const float HoldTime = 0.25f;
+        bool done;
         public override void OnEnter()
         {
             base.OnEnter();
             StartAimMode(0.5f, false);
-            TryPlay(new[] { "Gesture, Override" }, new[] { "FireHook", "FireYankHook" }, 0.4f);
-            if (isAuthority)
-            {
-                var ray = GetAimRay();
-                var mgr = gameObject.GetComponent<HarpoonManager>() ?? gameObject.AddComponent<HarpoonManager>();
-                var mz = Muz("MuzzleRight", "HandR", "MuzzleLeft");
-                mgr.handT2 = mz;
-                Vector3 from = mz ? mz.position : ray.origin;
-                // aim the harpoon at where the crosshair points
-                Vector3 target = ray.origin + ray.direction * HarpoonManager.Range;
-                if (Physics.Raycast(ray, out var h, HarpoonManager.Range, LayerIndex.world.mask | LayerIndex.entityPrecise.mask)) target = h.point;
-                Vector3 dir = (target - from).normalized;
-                mgr.Launch(from, dir);
-            }
         }
-        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.3f) outer.SetNextStateToMain(); }
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (!isAuthority || done) return;
+            if (!inputBank.skill2.down && fixedAge < HoldTime) { done = true; Launch(); }            // quick click: fire
+            else if (inputBank.skill2.down && fixedAge >= HoldTime)                                    // long press: detonate every lodged harpoon
+            {
+                done = true;
+                var mgr = gameObject.GetComponent<HarpoonManager>();
+                if (activatorSkillSlot) activatorSkillSlot.AddOneStock();                               // not a launch, no charge spent
+                if (mgr != null && mgr.Detach()) TryPlay(new[] { "Gesture, Override" }, new[] { "FireYankHook", "FireHook" }, 0.4f);
+            }
+            if (done) outer.SetNextStateToMain();
+        }
+        void Launch()
+        {
+            TryPlay(new[] { "Gesture, Override" }, new[] { "FireHook", "FireYankHook" }, 0.4f);
+            var ray = GetAimRay();
+            var mgr = gameObject.GetComponent<HarpoonManager>() ?? gameObject.AddComponent<HarpoonManager>();
+            var mz = Muz("MuzzleRight", "HandR", "MuzzleLeft");
+            mgr.handT2 = mz;
+            Vector3 from = mz ? mz.position : ray.origin;
+            Vector3 target = ray.origin + ray.direction * HarpoonManager.Range;
+            if (Physics.Raycast(ray, out var h, HarpoonManager.Range, LayerIndex.world.mask | LayerIndex.entityPrecise.mask)) target = h.point;
+            mgr.Launch(from, (target - from).normalized);
+        }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
     }
 
