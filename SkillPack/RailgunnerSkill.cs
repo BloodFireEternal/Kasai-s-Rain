@@ -66,6 +66,14 @@ namespace SkillPack
             });
             Kit.Try("Smart bolt hooks", SmartBoltMarker.Hook);
             Kit.Try("Solar skills", SolarKit.Register);
+            var s0 = Kit.Reg(Body, "secondary", "RailgunnerS0Cannon", "S0 Cannon",
+                "Fire a <style=cIsDamage>medium-range</style> piercing shot for <style=cIsDamage>700% damage</style>. Only <style=cIsDamage>critically strikes enemies at half health or less</style>. Cannot hit weakpoints.",
+                typeof(S0CannonState), 5f, "RoR2/DLC1/Railgunner/RailgunnerBodyFireSnipeHeavy.asset", "Weapon", true, true);
+            Kit.Try("S0 icon", () =>
+            {
+                var si = Plugin.IconOf("RoR2/DLC1/Railgunner/RailgunnerBodyFireSnipeHeavy.asset");
+                if (si && s0 != null) s0.icon = IconKit.Map(si, c => IconKit.Hue(c, 0.17f, 1.5f));
+            });
         }
     }
 
@@ -380,6 +388,41 @@ namespace SkillPack
                 }.Fire();
                 Op("solarspend", Vector3.zero, Vector3.zero);
             }
+        }
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.5f) outer.SetNextStateToMain(); }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
+    }
+}
+
+namespace SkillPack
+{
+    public class S0CannonState : KState
+    {
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            StartAimMode(2f, false);
+            PlayEsc("RoR2/DLC1/Railgunner/EntityStates.Railgunner.Weapon.FirePistol.asset", "FirePistol", 0.5f);
+            if (!isAuthority) return;
+            var r = GetAimRay();
+            bool roll = RollCrit();
+            var ba = new BulletAttack
+            {
+                owner = gameObject, weapon = gameObject, origin = r.origin, aimVector = r.direction,
+                damage = damageStat * 7f, force = 1800f, procCoefficient = 1f, maxDistance = 70f, radius = 0.4f, isCrit = false,
+                stopperMask = LayerIndex.world.mask, hitMask = LayerIndex.entityPrecise.mask | LayerIndex.world.mask,
+                falloffModel = BulletAttack.FalloffModel.None,
+                tracerEffectPrefab = Plugin.Load<GameObject>("RoR2/DLC1/Railgunner/TracerRailgunLight.prefab"),
+                hitEffectPrefab = Plugin.Load<GameObject>("RoR2/DLC1/Railgunner/ImpactRailgunLight.prefab")
+            };
+            ba.hitCallback = (BulletAttack b, ref BulletAttack.BulletHit hit) =>
+            {
+                var hb = hit.hitHurtBox;
+                var hc = hb ? hb.healthComponent : null;
+                b.isCrit = roll && hc && hc.combinedHealthFraction <= 0.5f;
+                return BulletAttack.defaultHitCallback(b, ref hit);
+            };
+            ba.Fire();
         }
         public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.5f) outer.SetNextStateToMain(); }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
