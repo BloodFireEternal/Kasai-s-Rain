@@ -497,16 +497,13 @@ namespace SkillPack
         {
             var body = owner ? owner.GetComponent<CharacterBody>() : null;
             if (!body) yield break;
-            var right = Vector3.Cross(Vector3.up, dir).normalized;
-            foreach (float s in new[] { -1f, 1f })
-                Kit.Fx("RoR2/Base/ClayBruiser/ClayShockwaveEffect.prefab", origin + right * s * 0.9f + Vector3.up * 0.4f, 1f, Util.QuaternionSafeLookRotation(dir));
             for (int hitNo = 0; hitNo < 2; hitNo++)
             {
                 foreach (var hc in Kit.Enemies(owner, origin + dir * 8f, 12f))
                 {
                     var v = hc.body.corePosition - origin;
                     if (v.magnitude > 16f || Vector3.Angle(dir, v) > 40f) continue;
-                    Kit.Hit(hc, owner, body.damage * 1.1f, Kit.IsBoss(hc.body) ? Vector3.zero : dir * 1800f, DamageType.Generic, 0.5f);
+                    Kit.Hit(hc, owner, body.damage * 1.1f, Kit.IsBoss(hc.body) ? Vector3.zero : dir * 1100f, DamageType.Generic, 0.5f);
                 }
                 yield return new WaitForSeconds(0.15f);
             }
@@ -515,8 +512,20 @@ namespace SkillPack
 
     public class SoundWaveState : KState
     {
-        float next;
-        public override void OnEnter() { base.OnEnter(); TryPlay(new[] { "Gesture, Additive", "Gesture, Override" }, new[] { "FireGrenade", "FireGrenades" }, 0.4f); }
+        float next; SoundWavePulser left, right;
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            TryPlay(new[] { "Gesture, Additive", "Gesture, Override" }, new[] { "FireGrenade", "FireGrenades" }, 0.4f);
+            // a constant pulse animation anchored to each shoulder cannon for as long as the button is held
+            var l = Muz("MuzzleLeft", "MuzzleGrenadeL", "HandL"); var r = Muz("MuzzleRight", "MuzzleGrenadeR", "HandR");
+            if (l) left = SoundWavePulser.Make(l); if (r) right = SoundWavePulser.Make(r);
+        }
+        public override void OnExit()
+        {
+            if (left) Destroy(left.gameObject); if (right) Destroy(right.gameObject);
+            base.OnExit();
+        }
         public override void FixedUpdate()
         {
             base.FixedUpdate();
@@ -528,9 +537,64 @@ namespace SkillPack
                 var ray = GetAimRay();
                 Op("soundwave", ray.origin, ray.direction);
             }
+            if (left) left.Dir = GetAimRay().direction; if (right) right.Dir = GetAimRay().direction;
             if (!inputBank.skill1.down && fixedAge > 0.45f) outer.SetNextStateToMain();
         }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+
+    // Rings of sound that keep rolling out of an anchor point along the aim direction while it exists.
+    public class SoundWavePulser : MonoBehaviour
+    {
+        public Transform anchor; public Vector3 Dir = Vector3.forward;
+        class Ring { public LineRenderer lr; public float age; }
+        readonly List<Ring> rings = new List<Ring>();
+        float timer; Material mat;
+        const float Life = 0.55f, Reach = 14f, Spread = 0.7f;   // tan(~35 degrees)
+
+        public static SoundWavePulser Make(Transform anchor)
+        {
+            var go = new GameObject("SoundWavePulser");
+            var p = go.AddComponent<SoundWavePulser>(); p.anchor = anchor;
+            var src = Plugin.Load<Material>("RoR2/DLC1/MajorAndMinorConstruct/matMajorConstructBeam.mat");
+            if (src) { p.mat = new Material(src); foreach (var n in new[] { "_TintColor", "_Color" }) if (p.mat.HasProperty(n)) p.mat.SetColor(n, new Color(0.55f, 1f, 0.7f, 0.6f)); }
+            return p;
+        }
+
+        void Update()
+        {
+            if (!anchor) { Destroy(gameObject); return; }
+            timer -= Time.deltaTime;
+            if (timer <= 0f)
+            {
+                timer = 0.18f;
+                var g = new GameObject("Ring"); g.transform.SetParent(transform, false);
+                var lr = g.AddComponent<LineRenderer>();
+                lr.loop = true; lr.useWorldSpace = true; lr.positionCount = 20; lr.widthMultiplier = 0.1f;
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (mat) lr.sharedMaterial = mat;
+                rings.Add(new Ring { lr = lr });
+            }
+            Vector3 d = Dir.sqrMagnitude > 0.01f ? Dir.normalized : anchor.forward;
+            Vector3 u = Vector3.Cross(d, Vector3.up); if (u.sqrMagnitude < 0.01f) u = Vector3.right; u.Normalize();
+            Vector3 v = Vector3.Cross(d, u);
+            for (int i = rings.Count - 1; i >= 0; i--)
+            {
+                var r = rings[i]; r.age += Time.deltaTime;
+                float k = r.age / Life;
+                if (k >= 1f) { Destroy(r.lr.gameObject); rings.RemoveAt(i); continue; }
+                float dist = k * Reach, rad = 0.15f + dist * Spread * 0.5f;
+                Vector3 c = anchor.position + d * dist;
+                for (int j = 0; j < 20; j++)
+                {
+                    float a = j * Mathf.PI * 2f / 20f;
+                    r.lr.SetPosition(j, c + (u * Mathf.Cos(a) + v * Mathf.Sin(a)) * rad);
+                }
+                float al = (1f - k) * 0.7f;
+                r.lr.startColor = r.lr.endColor = new Color(0.6f, 1f, 0.75f, al);
+                r.lr.widthMultiplier = 0.08f + 0.1f * k;
+            }
+        }
     }
 
     // ---------------------------------------------------------------- Acrid: Spew
