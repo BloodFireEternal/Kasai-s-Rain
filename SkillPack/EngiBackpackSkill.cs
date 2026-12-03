@@ -122,10 +122,14 @@ namespace SkillPack
                 }
                 if (!bone) foreach (var nm in new[] { "Chest", "Spine2", "spine.002", "Spine1", "Spine", "chest" })
                 { var t = FindDeep(mt, nm); if (t) { bone = t; break; } }
-                visual.transform.SetParent(bone ? bone : mt, false);
-                visual.transform.localPosition = bone ? Vector3.zero : new Vector3(0f, 1.3f, -0.4f);
-                visual.transform.localRotation = Quaternion.identity;
-                visual.transform.localScale = Vector3.one * 0.35f;
+                // The Engineer's backpack is part of her mesh (no bone of its own), so fix the mount to her chest bone
+                // at the back, in world terms so the rig's bone scale cannot shrink or bury it.
+                var parent = bone ? bone : mt;
+                visual.transform.SetParent(parent, true);
+                visual.transform.rotation = mt.rotation;
+                visual.transform.position = parent.position - mt.forward * 0.45f + mt.up * 0.15f;
+                float ps = Mathf.Max(0.0001f, parent.lossyScale.x);
+                visual.transform.localScale = Vector3.one * (0.4f / ps);
                 Plugin.Log.LogInfo("Backpack sentry mounted on: " + (bone ? bone.name : "model root") + ", head=" + (headT != null) + ", muzzle=" + (muzzleT != null));
             }
             catch (System.Exception e) { Plugin.Log.LogError("Backpack sentry visual: " + e); if (!visual) visual = new GameObject("BackpackSentryNone"); }
