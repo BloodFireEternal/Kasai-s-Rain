@@ -340,7 +340,7 @@ namespace SkillPack
             base.OnEnter();
             // Hands-up pose if her animator has it, otherwise the same cast pose as her bolt.
             if (!Play("HoldGauntletsUp", "FireGauntlet.playbackRate", 0.6f, "Gesture, Additive", "Gesture, Override"))
-                Play("FireGauntlet", "FireGauntlet.playbackRate", 0.6f, "Gesture, Additive", "Gesture, Override");
+                Play("FireGauntletLeft", "FireGauntlet.playbackRate", 0.6f, "Gesture, Additive", "Gesture, Override");
             if (NetworkServer.active && XiSkills.BarrierPrefab)
             {
                 var go = Object.Instantiate(XiSkills.BarrierPrefab, characterBody.corePosition, Quaternion.identity);
@@ -352,7 +352,5 @@ namespace SkillPack
         }
 
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Any;
-    }
-
     }
 }
