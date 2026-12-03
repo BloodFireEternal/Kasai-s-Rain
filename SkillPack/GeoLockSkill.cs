@@ -18,10 +18,10 @@ namespace SkillPack
         public static BuffDef Buff;
 
         public const float Radius = 4f, ZoneBonus = 1.0f;   // fully charged: 200% size          // charged zone is 50% bigger
-        public const float ChargeTime = 4f, Range = 40f, Cooldown = 25f;
-        public const float LockMin = 3f, LockMax = 5f, BossLock = 2f;
+        public const float ChargeTime = 5f, Range = 40f, Cooldown = 25f;
+        public const float LockMin = 1f, LockMax = 5f, BossLock = 2f;
         public const float LargeNeeds = 0.5f, BossNeeds = 1f;       // charge fraction required
-        public const float DamageMin = 8.0f, DamageMax = 16.0f;      // 800% uncharged to 1600% fully charged
+        public const float DamageMin = 5.0f, DamageMax = 10.0f;      // 500% uncharged to 1000% fully charged
 
         public static GameObject LaunchFx;
 
@@ -65,8 +65,8 @@ namespace SkillPack
             BuffVisuals.Init();
 
             Def = Plugin.MakeSkill("MageGeoLock", typeof(GeoLockState), "Weapon", Cooldown, "Geo-Lock",
-                "Hold to preview a zone, release to pop enemies in it up in a short hop and <style=cIsUtility>Geo-Lock</style> them for 3s: they cannot move, turn or use movement skills, and take <style=cIsDamage>800% damage</style>, up to <style=cIsDamage>1600%</style> fully charged. " +
-                "A tap only catches light enemies. <style=cIsUtility>Charge for 4s</style> to catch heavy (non-boss) enemies too, " +
+                "Hold to preview a zone, release to pop enemies in it up in a short hop and <style=cIsUtility>Geo-Lock</style> them for 1s: they cannot move, turn or use movement skills, and take <style=cIsDamage>500% damage</style>, up to <style=cIsDamage>1000%</style> fully charged. " +
+                "A tap only catches light enemies. <style=cIsUtility>Charge for 5s</style> to catch heavy (non-boss) enemies too, " +
                 "enlarge the zone up to <style=cIsUtility>200% size</style> and extend the lock up to <style=cIsUtility>5s</style>.");
             Def.mustKeyPress = true;
             Def.isCombatSkill = true;
@@ -142,7 +142,7 @@ namespace SkillPack
             {
                 if (fx)
                 {
-                    float es = Mathf.Max(1f, radius / 5f);
+                    float es = 1.5f;   // the burst itself no longer scales with the zone
                     EffectManager.SpawnEffect(fx, new EffectData { origin = point, scale = es }, true);
                     for (int i = 0; i < 6; i++)
                     {
