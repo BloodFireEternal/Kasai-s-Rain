@@ -290,6 +290,12 @@ namespace SkillPack
                     EffectManager.SpawnEffect(tr, new EffectData { origin = beamEnd, start = s0, scale = Mathf.Lerp(1f, 2.5f, charge) * mult }, false);
                     Plugin.Log.LogInfo("Evaporate tracer spawned " + s0 + " -> " + beamEnd);
                 }
+                // The beam itself, drawn with the same material the Xi beam uses (known to render): a wide purple body and a bright core.
+                Vector3 b0 = beamStart;
+                var cl2 = GetModelChildLocator(); var mz2 = cl2 ? cl2.FindChild("MuzzleHandBeam") : null;
+                if (mz2) b0 = mz2.position;
+                float w2 = Mathf.Lerp(EvaporateSkill.BaseRadius, EvaporateSkill.MaxRadius, charge) * mult;
+                EvaporateBeam.Spawn(b0, beamEnd, w2 * 1.3f, EvaporateSkill.Light(Color.white), EvaporateSkill.Recovery);
             }
             catch (System.Exception ex) { Plugin.Log.LogWarning("Evaporate beam: " + ex.Message); }
         }
@@ -327,5 +333,43 @@ namespace SkillPack
         }
 
         public override InterruptPriority GetMinimumInterruptPriority() => fired ? InterruptPriority.Skill : InterruptPriority.PrioritySkill;
+    }
+}
+
+
+namespace SkillPack
+{
+    // A fading, shrinking beam between two points, drawn with the Xi construct beam material.
+    public class EvaporateBeam : MonoBehaviour
+    {
+        LineRenderer body, core; float life, age, w;
+        public static void Spawn(Vector3 a, Vector3 b, float width, Color color, float life)
+        {
+            var go = new GameObject("EvaporateBeam");
+            var e = go.AddComponent<EvaporateBeam>();
+            e.life = Mathf.Max(0.3f, life); e.w = width;
+            var src = Plugin.Load<Material>("RoR2/DLC1/MajorAndMinorConstruct/matMajorConstructBeam.mat");
+            LineRenderer Mk(string n, Color c)
+            {
+                var g = new GameObject(n); g.transform.SetParent(go.transform, false);
+                var l = g.AddComponent<LineRenderer>();
+                l.positionCount = 2; l.useWorldSpace = true; l.numCapVertices = 6; l.textureMode = LineTextureMode.Stretch;
+                l.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                l.SetPosition(0, a); l.SetPosition(1, b);
+                if (src) { var m = new Material(src); foreach (var p in new[] { "_TintColor", "_Color" }) if (m.HasProperty(p)) m.SetColor(p, c); l.sharedMaterial = m; }
+                l.startColor = l.endColor = c;
+                return l;
+            }
+            e.body = Mk("body", new Color(color.r, color.g, color.b, 0.8f));
+            e.core = Mk("core", new Color(1f, 0.95f, 1f, 1f));
+        }
+        void Update()
+        {
+            age += Time.deltaTime;
+            float k = age / life;
+            if (k >= 1f) { Destroy(gameObject); return; }
+            float fade = 1f - k * k;
+            body.widthMultiplier = w * fade; core.widthMultiplier = w * 0.35f * fade;
+        }
     }
 }

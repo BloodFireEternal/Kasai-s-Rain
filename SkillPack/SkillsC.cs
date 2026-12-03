@@ -161,8 +161,6 @@ namespace SkillPack
             var inside = new HashSet<CharacterBody>();
             while (t < 6f)
             {
-                var o = Random.insideUnitCircle * radius * 0.9f;
-                Kit.Fx("RoR2/DLC1/VoidSurvivor/VoidSurvivorMegaBlasterExplosionSmall.prefab", c + new Vector3(o.x, 0.3f, o.y), 1.2f);
                 foreach (var hc in Kit.Enemies(owner, c, radius))
                     Kit.Hit(hc, owner, body.damage * 0.35f, Vector3.zero, DamageType.Generic, 0.2f);
                 inside.Clear();

@@ -35,7 +35,7 @@ namespace SkillPack
                     ring.SetPosition(i, p + Vector3.up * 0.2f);
                 }
                 // translucent range sphere
-                var sp = Plugin.Load<GameObject>("RoR2/Base/Common/TeamAreaIndicator, FullSphere.prefab");
+                var sp = Plugin.Load<GameObject>("RoR2/Base/Common/TeamAreaIndicator, GroundOnly.prefab");
                 var sm = Plugin.Load<Material>("RoR2/Base/Nullifier/matNullifierZoneAreaIndicator.mat");
                 if (sp)
                 {
