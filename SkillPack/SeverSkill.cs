@@ -75,7 +75,15 @@ namespace SkillPack
                         if (mb && mb.GetType().Name == wanted) Object.DestroyImmediate(mb);
                 foreach (var ps in model.GetComponentsInChildren<ParticleSystem>(true)) Object.DestroyImmediate(ps.gameObject);
                 foreach (var l in model.GetComponentsInChildren<Light>(true)) Object.DestroyImmediate(l);
-                foreach (var r in model.GetComponentsInChildren<Renderer>(true)) r.enabled = true;
+                foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+                {
+                    // Keep only the solid glaive: drop trails, particle/line renderers and additive/distortion quads (the blue pulse).
+                    string sh = r.sharedMaterial && r.sharedMaterial.shader ? r.sharedMaterial.shader.name : "none";
+                    bool junk = r is TrailRenderer || r is ParticleSystemRenderer || r is LineRenderer
+                                || sh.Contains("Particle") || sh.Contains("Additive") || sh.Contains("Distortion") || sh.Contains("FX");
+                    Plugin.Log.LogInfo("Sever glaive renderer: " + r.name + " (" + r.GetType().Name + ", shader " + sh + ") " + (junk ? "REMOVED" : "kept"));
+                    if (junk) Object.DestroyImmediate(r); else r.enabled = true;
+                }
                 model.SetActive(true);
                 Plugin.Log.LogInfo("Sever glaive model renderers: " + model.GetComponentsInChildren<Renderer>(true).Length);
             }
@@ -204,7 +212,8 @@ namespace SkillPack
 
         void Move(Vector3 p)
         {
-            if (rb) rb.MovePosition(p); else transform.position = p;
+            transform.position = p;                  // the rigidbody is kinematic, so it follows the transform
+            if (rb) rb.position = p;
         }
     }
 }
