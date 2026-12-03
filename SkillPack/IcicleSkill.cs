@@ -73,6 +73,7 @@ namespace SkillPack
             interval = 0.12f / Mathf.Max(1f, attackSpeedStat);
             muzzle = FindModelChild("MuzzleRight") ?? FindModelChild("MuzzleLeft");
             StartAimMode(1f, false);
+            Plugin.Log.LogInfo("Icepicks started (authority=" + isAuthority + ", interval=" + interval + ")");
         }
 
         void Place(int slot, GameObject go, float frac)
@@ -87,9 +88,20 @@ namespace SkillPack
             go.transform.localScale = Vector3.one * Mathf.Max(0.01f, 0.35f * frac);
         }
 
+        bool loggedErr;
         public override void FixedUpdate()
         {
             base.FixedUpdate();
+            try { Tick(); }
+            catch (System.Exception e)
+            {
+                if (!loggedErr) { loggedErr = true; Plugin.Log.LogError("Icepicks tick failed: " + e); }
+                if (isAuthority) outer.SetNextStateToMain();
+            }
+        }
+
+        void Tick()
+        {
             float T = fixedAge / interval;
             bool held = isAuthority ? (inputBank && inputBank.skill1.down) : true;
             if (isAuthority && !held && births.Count > 0 && (T - births[0]) < Slots) { outer.SetNextStateToMain(); return; }

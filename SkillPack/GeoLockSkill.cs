@@ -29,7 +29,8 @@ namespace SkillPack
         static Color DarkYellow(Color c)
         {
             Color.RGBToHSV(c, out _, out _, out float v);
-            var o = Color.HSVToRGB(XiColor.Hue, 0.95f, Mathf.Clamp01(v * 0.65f + 0.03f));
+            // laser yellow: fully saturated, bright, and boosted so it glows instead of reading as dirt
+            var o = Color.HSVToRGB(0.14f, 1f, Mathf.Clamp01(v * 1.3f + 0.35f));
             o.a = c.a;
             return o;
         }
@@ -136,7 +137,8 @@ namespace SkillPack
             }
             // The Alloy Worship Unit's ground knock-up burst, in dark Xi yellow, fitted to the zone.
             var fx = LaunchFx ?? Plugin.Load<GameObject>("RoR2/Base/RoboBallBoss/RoboBallBossDelayKnockupEffect.prefab");
-            if (fx) EffectManager.SpawnEffect(fx, new EffectData { origin = point, scale = radius / 6f }, true);
+            try { if (fx) EffectManager.SpawnEffect(fx, new EffectData { origin = point, scale = radius / 2.5f }, true); }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Geo-Lock launch fx: " + e.Message); }
             Plugin.Log.LogInfo("Geo-Lock cast: charge=" + charge.ToString("0.00") + " radius=" + radius.ToString("0.0") + " locked=" + locked);
         }
     }
