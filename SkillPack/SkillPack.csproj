@@ -15,4 +15,7 @@
     <PackageReference Include="R2API.RecalculateStats" Version="*" />
     <PackageReference Include="R2API.Prefab" Version="*" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Icons\Evaporate.png" LogicalName="Evaporate.png" />
+  </ItemGroup>
 </Project>

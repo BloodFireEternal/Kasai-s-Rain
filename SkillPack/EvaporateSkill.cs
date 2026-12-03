@@ -35,7 +35,7 @@ namespace SkillPack
                 "While <style=cIsVoid>Corrupted</style>, the beam is <style=cIsDamage>twice as big and twice as strong</style>.");
             Def.mustKeyPress = false;
             Def.isCombatSkill = true;
-            Def.icon = Plugin.IconOf("RoR2/DLC1/VoidSurvivor/FireHandBeam.asset") ?? Plugin.IconOf("RoR2/DLC1/VoidSurvivor/FireCorruptBeam.asset");
+            Def.icon = EmbeddedIcon("Evaporate.png") ?? Plugin.IconOf("RoR2/DLC1/VoidSurvivor/FireHandBeam.asset");
             var loc = body.GetComponent<SkillLocator>();
             Plugin.AddVariant(body, loc.primary, Def);
 
@@ -50,6 +50,23 @@ namespace SkillPack
                     prefix: new HarmonyLib.HarmonyMethod(typeof(EvaporateSkill).GetMethod(nameof(KeepSkillPrefix), System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)));
             }
             catch (System.Exception e) { Plugin.Log.LogError("Evaporate corrupt-mode patch failed: " + e); }
+        }
+
+        // The icon the user supplied, embedded in the DLL.
+        static Sprite EmbeddedIcon(string name)
+        {
+            try
+            {
+                using (var s = typeof(EvaporateSkill).Assembly.GetManifestResourceStream(name))
+                {
+                    if (s == null) return null;
+                    var bytes = new byte[s.Length]; s.Read(bytes, 0, bytes.Length);
+                    var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    if (!ImageConversion.LoadImage(tex, bytes)) return null;
+                    return Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+                }
+            }
+            catch (System.Exception ex) { Plugin.Log.LogWarning("Embedded icon failed: " + ex.Message); return null; }
         }
 
         static void KeepSkillPrefix(EntityStates.VoidSurvivor.CorruptMode.CorruptMode __instance)
