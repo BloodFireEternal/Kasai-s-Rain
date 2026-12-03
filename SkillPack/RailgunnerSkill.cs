@@ -50,12 +50,12 @@ namespace SkillPack
             ScatterProj = MakeHoming("XQRScatterRound", false, 0.07f);
             BoltProj = MakeHoming("XQRSmartBolt", true, 0.55f);
             const string icon = "RoR2/DLC1/Railgunner/RailgunnerBodyFirePistol.asset";
-            var scatter = Kit.Reg(Body, "primary", "RailgunnerScatterRound", "XQR Scatter Round System",
-                "<style=cIsUtility>Hold</style> to charge up to <style=cIsDamage>16 homing shots</style> (<style=cIsUtility>0.25s</style> each, 4s for a full load). Release to blast <style=cIsDamage>every charged shot at once</style> for <style=cIsDamage>60% damage</style> each.",
-                typeof(ScatterRoundState), 0.3f, icon, "Weapon", true, true);
             var bolt = Kit.Reg(Body, "primary", "RailgunnerSmartBolt", "XQR Smart Bolt System",
                 "Fire a homing bolt for <style=cIsDamage>120% damage</style>. Enemies it hits gain a visible <style=cIsDamage>weakpoint</style> - every one of your hits on them is a <style=cIsDamage>guaranteed critical strike</style> until they die.",
                 typeof(SmartBoltState), 0.2f, icon, "Weapon", true, false);
+            var scatter = Kit.Reg(Body, "primary", "RailgunnerScatterRound", "XQR Scatter Round System",
+                "<style=cIsUtility>Hold</style> to charge up to <style=cIsDamage>16 homing shots</style> (<style=cIsUtility>0.25s</style> each, 4s for a full load). Release to blast <style=cIsDamage>every charged shot at once</style> for <style=cIsDamage>60% damage</style> each.",
+                typeof(ScatterRoundState), 0.3f, icon, "Weapon", true, true);
             Kit.Try("Railgunner icons", () =>
             {
                 var s = Plugin.IconOf(icon);
@@ -474,7 +474,7 @@ namespace SkillPack
             GenericSkill gs = null;
             foreach (var g in body.GetComponents<GenericSkill>())
                 if (g.skillFamily && ((Object)g.skillFamily).name.Contains("Passive")) gs = g;
-            if (gs != null) { Plugin.AddVariant(body, gs, Photon); Plugin.AddVariant(body, gs, Condenser); }
+            if (gs != null) { Plugin.AddVariant(body, gs, Condenser); Plugin.AddVariant(body, gs, Photon); }
             else
             {
                 var fam = ScriptableObject.CreateInstance<SkillFamily>();
@@ -482,8 +482,8 @@ namespace SkillPack
                 var stockDef = Plugin.Load<SkillDef>("RoR2/DLC1/Railgunner/RailgunnerBodyPassiveConvertCrit.asset");
                 var list = new List<SkillFamily.Variant>();
                 if (stockDef) list.Add(new SkillFamily.Variant { skillDef = stockDef, viewableNode = new ViewablesCatalog.Node(stockDef.skillNameToken, false, null) });
-                list.Add(new SkillFamily.Variant { skillDef = Photon, viewableNode = new ViewablesCatalog.Node(Photon.skillNameToken, false, null) });
                 list.Add(new SkillFamily.Variant { skillDef = Condenser, viewableNode = new ViewablesCatalog.Node(Condenser.skillNameToken, false, null) });
+                list.Add(new SkillFamily.Variant { skillDef = Photon, viewableNode = new ViewablesCatalog.Node(Photon.skillNameToken, false, null) });
                 fam.variants = list.ToArray();
                 ContentAddition.AddSkillFamily(fam);
                 gs = body.AddComponent<GenericSkill>();
