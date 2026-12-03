@@ -27,20 +27,13 @@ namespace SkillPack
             if (!engi) { Plugin.Log.LogError("EngiBody not found, Backpack Sentry not added."); return; }
             var loc = engi.GetComponent<SkillLocator>();
 
-            Secondary = Plugin.MakeSkill("EngiBackpackSentry", typeof(BackpackShotState), "Weapon", Cooldown, "Backpack Sentry",
-                "A small sentry on your back fires a turret attack where you aim. It matches your turret: <style=cIsDamage>a beam shot</style>, " +
-                "<style=cIsDamage>a quick burst</style> with the walking turret, or <style=cIsDamage>3 mini beams</style> with Swarm.");
-            Secondary.isCombatSkill = true;
-            Secondary.icon = Plugin.IconOf("RoR2/Base/Engi/EngiBodyPlaceTurret.asset");
-            Plugin.AddVariant(engi, loc.secondary, Secondary);
-
+            // The Backpack Sentry (mounted turret) secondary was removed; only Overload remains.
             Overload = Plugin.MakeSkill("EngiOverload", typeof(OverloadState), "Weapon", OverloadCooldown, "Overload",
                 "Your turrets spark and malfunction for 1.5s, then <style=cIsDamage>self-destruct</style> for <style=cIsDamage>300% damage</style> in a wide area.");
             Overload.isCombatSkill = true;
-            Overload.icon = Plugin.IconOf("RoR2/Base/Engi/EngiBodyPlaceMine.asset") ?? Secondary.icon;
+            Overload.icon = Plugin.IconOf("RoR2/Base/Engi/EngiBodyPlaceMine.asset") ;
             Plugin.AddVariant(engi, loc.utility, Overload);
 
-            engi.AddComponent<BackpackSentryVisual>();
             R2API.Networking.NetworkingAPI.RegisterMessageType<OverloadMessage>();
         }
 
