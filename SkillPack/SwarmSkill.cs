@@ -156,7 +156,7 @@ namespace SkillPack
                 {
                     masterPrefab = SwarmSkill.MiniMaster,
                     position = p,
-                    rotation = body.transform.rotation,
+                    rotation = body.gameObject.transform.rotation,
                     summonerBodyObject = gameObject,
                     ignoreTeamMemberLimit = true,
                     inventoryToCopy = body.inventory,
