@@ -73,6 +73,8 @@ namespace SkillPack
                 foreach (var wanted in new[] { "OrbEffect", "VFXAttributes", "EffectComponent", "DestroyOnTimer", "ShakeEmitter", "DestroyOnParticleEnd" })
                     foreach (var mb in model.GetComponentsInChildren<MonoBehaviour>(true))
                         if (mb && mb.GetType().Name == wanted) Object.DestroyImmediate(mb);
+                foreach (var ps in model.GetComponentsInChildren<ParticleSystem>(true)) Object.DestroyImmediate(ps.gameObject);
+                foreach (var l in model.GetComponentsInChildren<Light>(true)) Object.DestroyImmediate(l);
                 foreach (var r in model.GetComponentsInChildren<Renderer>(true)) r.enabled = true;
                 model.SetActive(true);
                 Plugin.Log.LogInfo("Sever glaive model renderers: " + model.GetComponentsInChildren<Renderer>(true).Length);
@@ -139,7 +141,7 @@ namespace SkillPack
         Rigidbody rb;
         Vector3 dir, startPos;
         float v, baseDecel, age;
-        bool returning; float hang;
+        bool returning; float hang, logTimer;
         const float HangTime = 1f, ReturnAccel = 70f;
 
         void Start()
@@ -176,13 +178,16 @@ namespace SkillPack
 
                 // Smooth wall stop: if a wall lies inside the stopping distance, brake to stop just short of it.
                 float stopDist = v * v / (2f * a);
-                if (Physics.SphereCast(pos, 0.5f, dir, out var hit, stopDist + 1f, LayerIndex.world.mask, QueryTriggerInteraction.Ignore))
+                if (age > 0.2f && Physics.SphereCast(pos, 0.4f, dir, out var hit, stopDist + 1f, LayerIndex.world.mask, QueryTriggerInteraction.Ignore)
+                    && hit.distance > 0.05f && Vector3.Dot(hit.normal, dir) < -0.2f)
                 {
                     float room = Mathf.Max(hit.distance - WallMargin, 0.1f);
                     a = Mathf.Max(a, v * v / (2f * room));
                 }
 
                 v -= a * dt;
+                logTimer -= dt;
+                if (logTimer <= 0f && age < 4f) { logTimer = 0.5f; Plugin.Log.LogInfo("Sever glaive t=" + age.ToString("0.0") + " v=" + v.ToString("0.0") + " dist=" + Vector3.Distance(startPos, pos).ToString("0.0") + " out=" + !returning); }
                 if (v <= 0.5f) { v = 0f; hang += dt; if (hang >= HangTime) returning = true; }   // hangs in the air, spinning
                 else Move(pos + dir * v * dt);
             }
