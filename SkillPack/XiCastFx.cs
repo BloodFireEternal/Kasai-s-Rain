@@ -6,6 +6,26 @@ namespace SkillPack
     // The Artificer's own Ice Nova charge magic, recoloured to dark yellow Xi magic.
     public static class XiCastFx
     {
+        // The Ice Wall's own hand magic (the two spreading bursts at each hand), recoloured dark yellow.
+        public static void Hands(Transform left, Transform right, float scale)
+        {
+            var src = Plugin.StaticOf<GameObject>("EntityStates.Mage.Weapon.PrepWall", "muzzleflashEffect");
+            if (!src) { Plugin.Log.LogWarning("Ice Wall hand effect not found"); return; }
+            foreach (var t in new[] { left, right })
+            {
+                if (!t) continue;
+                try
+                {
+                    var go = Object.Instantiate(src, t);
+                    go.transform.localPosition = Vector3.zero;
+                    go.transform.localScale = Vector3.one * scale;
+                    XiColor.RecolorObject(go, c => XiColor.Shift(c));
+                    Object.Destroy(go, 2f);
+                }
+                catch (System.Exception e) { Plugin.Log.LogWarning("Ice Wall hand fx: " + e.Message); }
+            }
+        }
+
         public static GameObject Spawn(Transform parent, float scale)
         {
             try

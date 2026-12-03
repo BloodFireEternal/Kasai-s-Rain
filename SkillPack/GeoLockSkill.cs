@@ -174,6 +174,7 @@ namespace SkillPack
     public class GeoLockState : BaseSkillState
     {
         GameObject indicator, chargeFx;
+        float handTimer;
         float oldPenalty;
         LineRenderer ring;
         const int RingPoints = 72;
@@ -200,9 +201,8 @@ namespace SkillPack
                 ring.startColor = ring.endColor = Color.white;
             }
             UpdatePreview();
-            Play("ChargeNovaBomb", "ChargeNovaBomb.playbackRate", GeoLockSkill.ChargeTime);   // her Charged Nova / ice bomb hold
-            var mz = FindModelChild("MuzzleBetween") ?? FindModelChild("MuzzleRight");
-            chargeFx = XiCastFx.Spawn(mz ? mz : gameObject.transform, 1f);
+            Play("PrepWall", "PrepWall.playbackRate", GeoLockSkill.ChargeTime);   // the Ice Wall's hold pose
+            XiCastFx.Hands(FindModelChild("MuzzleLeft"), FindModelChild("MuzzleRight"), 1f);
             // Slowed while charging, like the Nova Bomb.
             if (characterMotor) { oldPenalty = characterMotor.walkSpeedPenaltyCoefficient; characterMotor.walkSpeedPenaltyCoefficient = 0.4f; }
         }
@@ -249,12 +249,14 @@ namespace SkillPack
             base.FixedUpdate();
             if (!isAuthority) return;
             UpdatePreview();
-            if (chargeFx) chargeFx.transform.localScale = Vector3.one * Mathf.Lerp(1f, 2f, charge);
+            handTimer -= Time.fixedDeltaTime;
+            if (handTimer <= 0f) { handTimer = 0.7f; XiCastFx.Hands(FindModelChild("MuzzleLeft"), FindModelChild("MuzzleRight"), Mathf.Lerp(0.8f, 1.6f, charge)); }
             if (!inputBank.skill2.down)
             {
                 if (NetworkServer.active) GeoLockSkill.Apply(gameObject, point, charge);
                 else new GeoLockMessage(gameObject, point, charge).Send(R2API.Networking.NetworkDestination.Server);
-                Play("FireNovaBomb", "FireNovaBomb.playbackRate", 0.4f);   // her Nova Bomb throw
+                Play("FireWall", "FireWall.playbackRate", 0.4f);   // the Ice Wall's cast
+                XiCastFx.Hands(FindModelChild("MuzzleLeft"), FindModelChild("MuzzleRight"), 1.8f);
                 outer.SetNextStateToMain();
             }
         }
