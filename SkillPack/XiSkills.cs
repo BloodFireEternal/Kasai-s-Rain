@@ -15,8 +15,8 @@ namespace SkillPack
     public static class XiSkills
     {
         public static SkillDef Bolt, Beam, Barrier;
-        public static GameObject BarrierPrefab;
-        public const float BarrierDuration = 5f, BarrierCooldown = 10f, BarrierRadius = 3f * 7f;   // 3x the Engineer bubble's ~7m radius
+        public static BuffDef BarrierBuff;
+        public const float BarrierDuration = 5f, BarrierCooldown = 10f, BarrierRadius = 1.5f * 7f;   // 1.5x the Engineer bubble's ~7m radius
         public static bool BarrierRegistered;
         public static int BoltShots;
         public static GameObject BoltProjectile;
@@ -48,7 +48,7 @@ namespace SkillPack
             Plugin.AddVariant(mage, loc.special, Beam);
 
             Barrier = Plugin.MakeSkill("MageXiBarrier", typeof(XiBarrierState), "Weapon", BarrierCooldown, "Xi Barrier",
-                "Surround yourself with a huge barrier (3x the Engineer's bubble) that <style=cIsUtility>completely blocks enemy projectiles</style> for 5s and moves with you.");
+                "Surround yourself with a huge barrier (1.5x the Engineer's bubble) that <style=cIsUtility>completely blocks enemy projectiles</style> for 5s and moves with you.");
             Barrier.icon = Plugin.IconOf("RoR2/Base/Engi/EngiBodyPlaceBubbleShield.asset");   // reuse the Engineer's bubble shield icon
             Plugin.AddVariant(mage, loc.utility, Barrier);
 
@@ -74,32 +74,22 @@ namespace SkillPack
 
         // Clone of the Engineer's bubble shield. Its own timing states are replaced so it lasts 3s and
         // follows the Artificer (attached to her body) instead of staying where it was dropped.
+        // The barrier is a buff on the Artificer: its sphere and projectile blocking live on her body (see BuffVisuals).
         static void BuildBarrier()
         {
-            // Start from the Engineer's bubble only for its networked, body-anchored shell; its look is removed.
-            var src = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiBubbleShield.prefab");
-            if (!src) { Plugin.Log.LogError("Engineer bubble shield prefab not found, Xi Barrier has no barrier."); return; }
-
-            BarrierPrefab = PrefabAPI.InstantiateClone(src, "XiBarrier", true);
-            foreach (var r in BarrierPrefab.GetComponentsInChildren<Renderer>(true)) Object.Destroy(r);
-            foreach (var ps in BarrierPrefab.GetComponentsInChildren<ParticleSystem>(true)) Object.Destroy(ps);
-            foreach (var l in BarrierPrefab.GetComponentsInChildren<Light>(true)) Object.Destroy(l);
-            if (!BarrierPrefab.GetComponent<NetworkedBodyAttachment>()) BarrierPrefab.AddComponent<NetworkedBodyAttachment>();
-            var timer = BarrierPrefab.GetComponent<DestroyOnTimer>() ?? BarrierPrefab.AddComponent<DestroyOnTimer>();
-            timer.duration = BarrierDuration;
-
-            // Look: a sphere wearing the barrier buff's own material, in Xi yellow.
-            var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            Object.Destroy(sphere.GetComponent<Collider>());
-            sphere.name = "XiBarrierVisual";
-            sphere.transform.SetParent(BarrierPrefab.transform, false);
-            sphere.transform.localScale = Vector3.one * (BarrierRadius * 2f);
-            var mat = Plugin.Load<Material>("RoR2/Base/BarrierOnKill/matBarrier.mat");
-            var mr = sphere.GetComponent<MeshRenderer>();
-            if (mat) { var m = new Material(mat); foreach (var p in new[] { "_TintColor", "_Color" }) if (m.HasProperty(p)) m.SetColor(p, XiColor.Shift(m.GetColor(p))); mr.sharedMaterial = m; }
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-
-            BarrierPrefab.AddComponent<XiProjectileBlocker>().radius = BarrierRadius;
+            BarrierBuff = ScriptableObject.CreateInstance<BuffDef>();
+            BarrierBuff.name = "SkillPackXiBarrier";
+            BarrierBuff.buffColor = new Color(1f, 0.5f, 0.05f);
+            BarrierBuff.canStack = false;
+            try
+            {
+                var tex = Plugin.Load<Texture2D>("RoR2/Base/Common/texBuffGenericShield.tif");
+                if (tex) BarrierBuff.iconSprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+            }
+            catch { }
+            ContentAddition.AddBuffDef(BarrierBuff);
+            BuffVisuals.Init();
+            R2API.Networking.NetworkingAPI.RegisterMessageType<XiBarrierMessage>();
         }
 
         // Reuse an existing skill's icon: the first variant whose name contains any hint; if none matches, the variant at fallbackIndex.
@@ -343,22 +333,19 @@ namespace SkillPack
         }
     }
 
-    // Destroys every enemy projectile that enters the barrier (server-side), and nothing else.
-    public class XiProjectileBlocker : MonoBehaviour
+    public class XiBarrierMessage : INetMessage
     {
-        public float radius = 20f;
-        void FixedUpdate()
+        NetworkInstanceId netId;
+        public XiBarrierMessage() { }
+        public XiBarrierMessage(GameObject body) { netId = body.GetComponent<NetworkIdentity>().netId; }
+        public void Serialize(NetworkWriter w) { w.Write(netId); }
+        public void Deserialize(NetworkReader r) { netId = r.ReadNetworkId(); }
+        public void OnReceived()
         {
             if (!NetworkServer.active) return;
-            var team = GetComponent<TeamFilter>();
-            foreach (var c in Physics.OverlapSphere(transform.position, radius, LayerIndex.projectile.mask, QueryTriggerInteraction.Collide))
-            {
-                var pc = c.GetComponentInParent<RoR2.Projectile.ProjectileController>();
-                if (!pc) continue;
-                var ptf = pc.GetComponent<TeamFilter>();
-                if (team && ptf && ptf.teamIndex == team.teamIndex) continue;   // allied projectiles pass
-                Object.Destroy(pc.gameObject);
-            }
+            var obj = Util.FindNetworkObject(netId);
+            var body = obj ? obj.GetComponent<CharacterBody>() : null;
+            if (body) body.AddTimedBuff(XiSkills.BarrierBuff, XiSkills.BarrierDuration);
         }
     }
 
@@ -371,13 +358,8 @@ namespace SkillPack
             // Hands-up pose if her animator has it, otherwise the same cast pose as her bolt.
             if (!Play("HoldGauntletsUp", "FireGauntlet.playbackRate", 0.6f, "Gesture, Additive", "Gesture, Override"))
                 Play("FireGauntletLeft", "FireGauntlet.playbackRate", 0.6f, "Gesture, Additive", "Gesture, Override");
-            if (NetworkServer.active && XiSkills.BarrierPrefab)
-            {
-                var go = Object.Instantiate(XiSkills.BarrierPrefab, characterBody.corePosition, Quaternion.identity);
-                var tf = go.GetComponent<TeamFilter>();
-                if (tf) tf.teamIndex = characterBody.teamComponent.teamIndex;
-                go.GetComponent<NetworkedBodyAttachment>().AttachToGameObjectAndSpawn(characterBody.gameObject);
-            }
+            if (NetworkServer.active) characterBody.AddTimedBuff(XiSkills.BarrierBuff, XiSkills.BarrierDuration);
+            else if (isAuthority) new XiBarrierMessage(gameObject).Send(R2API.Networking.NetworkDestination.Server);
             outer.SetNextStateToMain();
         }
 

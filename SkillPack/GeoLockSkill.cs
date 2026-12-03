@@ -40,6 +40,7 @@ namespace SkillPack
             }
             catch { }
             ContentAddition.AddBuffDef(Buff);
+            BuffVisuals.Init();
 
             Def = Plugin.MakeSkill("MageGeoLock", typeof(GeoLockState), "Weapon", Cooldown, "Geo-Lock",
                 "Hold to preview a zone, release to <style=cIsUtility>Geo-Lock</style> enemies inside it for 3s: they cannot move, turn or use movement skills, and take <style=cIsDamage>30% damage</style>. " +
@@ -144,14 +145,30 @@ namespace SkillPack
     public class GeoLockState : BaseSkillState
     {
         GameObject indicator;
+        LineRenderer ring;
+        const int RingPoints = 72;
         float charge;
         Vector3 point;
 
         public override void OnEnter()
         {
             base.OnEnter();
-            var prefab = Plugin.Load<GameObject>("RoR2/Base/Common/TeamAreaIndicator, GroundOnly.prefab");
-            if (prefab && isAuthority) indicator = Object.Instantiate(prefab);
+            if (isAuthority)
+            {
+                // A white circle drawn onto the terrain, like the Ice Wall preview.
+                indicator = new GameObject("GeoLockRing");
+                ring = indicator.AddComponent<LineRenderer>();
+                ring.loop = true; ring.useWorldSpace = true; ring.positionCount = RingPoints;
+                ring.widthMultiplier = 0.25f; ring.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                var src = Plugin.Load<Material>("RoR2/DLC1/MajorAndMinorConstruct/matMajorConstructBeam.mat");
+                if (src)
+                {
+                    var m = new Material(src);
+                    foreach (var p in new[] { "_TintColor", "_Color" }) if (m.HasProperty(p)) m.SetColor(p, Color.white);
+                    ring.sharedMaterial = m;
+                }
+                ring.startColor = ring.endColor = Color.white;
+            }
             UpdatePreview();
             if (isAuthority) PlayAnimation("Gesture, Override", "PrepFlamethrower", "Flamethrower.playbackRate", 0.5f);
         }
@@ -164,10 +181,16 @@ namespace SkillPack
             point = ray.origin + ray.direction * GeoLockSkill.Range;
             if (Physics.Raycast(ray, out var hit, GeoLockSkill.Range, mask, QueryTriggerInteraction.Ignore)) point = hit.point;
             else if (Physics.Raycast(point + Vector3.up * 5f, Vector3.down, out hit, 60f, mask, QueryTriggerInteraction.Ignore)) point = hit.point;
-            if (indicator)
+            if (ring)
             {
-                indicator.transform.position = point;
-                indicator.transform.localScale = Vector3.one * (GeoLockSkill.ZoneRadius(charge) * 2f);
+                float r = GeoLockSkill.ZoneRadius(charge);
+                for (int i = 0; i < RingPoints; i++)
+                {
+                    float a = i * Mathf.PI * 2f / RingPoints;
+                    var p = point + new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r);
+                    if (Physics.Raycast(p + Vector3.up * 8f, Vector3.down, out var h, 24f, mask, QueryTriggerInteraction.Ignore)) p = h.point;
+                    ring.SetPosition(i, p + Vector3.up * 0.15f);
+                }
             }
         }
 

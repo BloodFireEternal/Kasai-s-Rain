@@ -1,0 +1,106 @@
+using RoR2;
+using UnityEngine;
+using UnityEngine.Networking;
+
+namespace SkillPack
+{
+    // Buff-driven visuals, so they exist on every player's machine and are always parented to the affected body.
+    public static class BuffVisuals
+    {
+        static bool done;
+        public static void Init()
+        {
+            if (done) return;
+            done = true;
+            CharacterBody.onBuffFirstStackGained += (body, def) =>
+            {
+                if (!body || def == null) return;
+                if (def == GeoLockSkill.Buff && !body.GetComponent<GeoLockWrap>()) body.gameObject.AddComponent<GeoLockWrap>();
+                if (def == XiSkills.BarrierBuff && !body.GetComponent<XiBarrierShell>()) body.gameObject.AddComponent<XiBarrierShell>();
+            };
+            CharacterBody.onBuffFinalStackLost += (body, def) =>
+            {
+                if (!body || def == null) return;
+                if (def == GeoLockSkill.Buff) Object.Destroy(body.GetComponent<GeoLockWrap>());
+                if (def == XiBarrierSkillGlue.Buff()) Object.Destroy(body.GetComponent<XiBarrierShell>());
+            };
+        }
+
+        // The barrier-buff material, copied and set to an intense dark orange-yellow.
+        public static Material XiBarrierMaterial()
+        {
+            var src = Plugin.Load<Material>("RoR2/Base/BarrierOnKill/matBarrier.mat");
+            if (!src) return null;
+            var m = new Material(src);
+            var c = new Color(1f, 0.5f, 0.02f, 1f);
+            foreach (var p in new[] { "_TintColor", "_Color", "_EmColor" })
+                if (m.HasProperty(p)) m.SetColor(p, c * (p == "_EmColor" ? 2.5f : 1f));
+            return m;
+        }
+    }
+
+    static class XiBarrierSkillGlue { public static BuffDef Buff() => XiSkills.BarrierBuff; }
+
+    // Wraps an enemy's model in the barrier material for as long as it is Geo-Locked.
+    public class GeoLockWrap : MonoBehaviour
+    {
+        TemporaryOverlay overlay;
+        void Start()
+        {
+            try
+            {
+                var body = GetComponent<CharacterBody>();
+                var mt = body && body.modelLocator ? body.modelLocator.modelTransform : null;
+                var model = mt ? mt.GetComponent<CharacterModel>() : null;
+                var mat = Plugin.Load<Material>("RoR2/Base/BarrierOnKill/matBarrier.mat");
+                if (!model || !mat) return;
+                overlay = gameObject.AddComponent<TemporaryOverlay>();
+                overlay.duration = 60f;
+                overlay.animateShaderAlpha = true;
+                overlay.alphaCurve = AnimationCurve.Constant(0f, 1f, 1f);
+                overlay.destroyComponentOnEnd = true;
+                overlay.originalMaterial = mat;
+                overlay.AddToCharacerModel(model);
+            }
+            catch (System.Exception e) { Plugin.Log.LogError("Geo-Lock wrap failed: " + e); }
+        }
+        void OnDestroy() { if (overlay) Destroy(overlay); }
+    }
+
+    // The Xi Barrier: a sphere parented to the Artificer herself, so it can never drift away from her.
+    public class XiBarrierShell : MonoBehaviour
+    {
+        GameObject sphere;
+        void Start()
+        {
+            sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Destroy(sphere.GetComponent<Collider>());
+            sphere.name = "XiBarrierVisual";
+            sphere.transform.SetParent(transform, false);
+            var body = GetComponent<CharacterBody>();
+            sphere.transform.position = body ? body.corePosition : transform.position;
+            sphere.transform.localScale = Vector3.one * (XiSkills.BarrierRadius * 2f);
+            var mr = sphere.GetComponent<MeshRenderer>();
+            var m = BuffVisuals.XiBarrierMaterial();
+            if (m) mr.sharedMaterial = m;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        void FixedUpdate()
+        {
+            if (!NetworkServer.active) return;
+            var body = GetComponent<CharacterBody>();
+            if (!body) return;
+            foreach (var c in Physics.OverlapSphere(body.corePosition, XiSkills.BarrierRadius, LayerIndex.projectile.mask, QueryTriggerInteraction.Collide))
+            {
+                var pc = c.GetComponentInParent<RoR2.Projectile.ProjectileController>();
+                if (!pc) continue;
+                var ptf = pc.GetComponent<TeamFilter>();
+                if (ptf && ptf.teamIndex == body.teamComponent.teamIndex) continue;   // allied projectiles pass
+                Destroy(pc.gameObject);
+            }
+        }
+
+        void OnDestroy() { if (sphere) Destroy(sphere); }
+    }
+}
