@@ -294,9 +294,6 @@ namespace SkillPack
         public static void Register()
         {
             const string body = "RoR2/Base/Huntress/HuntressBody.prefab";
-            var missileDef = Kit.Reg(body, "special", "HuntressLessLethal", "Less Lethal Missile",
-                "Fire a very heavy missile that crashes into the ground, <style=cIsDamage>bouncing up to 3 times</style>. Each impact explodes for <style=cIsDamage>400% damage</style>.",
-                typeof(FireMissileState), 14f, "RoR2/Base/Huntress/HuntressBodyArrowRain.asset");
             var velDef = Kit.Reg(body, "utility", "HuntressVelocity", "Velocity",
                 "Shoot a fast arrow. When it hits an enemy or a surface, you <style=cIsUtility>teleport to where it landed</style>.",
                 typeof(VelocityState), 10f, "RoR2/Base/Huntress/HuntressBodyBlink.asset", "Body", false);
@@ -309,7 +306,6 @@ namespace SkillPack
                 string threeShot = "Skills.Huntress.Snipe.asset";
                 var shot = Plugin.Load<SkillDef>("RoR2/Base/Huntress/Skills.Huntress.Snipe.asset");
                 var shotIcon = shot ? shot.icon : Plugin.IconOf("RoR2/Base/Huntress/HuntressBodyArrowRain.asset");
-                if (shotIcon && missileDef != null) missileDef.icon = IconKit.Map(shotIcon, IconKit.Dark);
                 var blink = Plugin.IconOf("RoR2/Base/Huntress/HuntressBodyBlink.asset");
                 if (shotIcon && blink && velDef != null) velDef.icon = IconKit.Split(blink, shotIcon);
             });
