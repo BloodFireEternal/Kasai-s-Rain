@@ -28,9 +28,9 @@ namespace SkillPack
                 ring.startColor = ring.endColor = color;
                 int mask = LayerIndex.world.mask;
                 // The real zone is a sphere around c: where it meets the ground the circle is smaller if c floats above it.
-                float h = 0f;
-                if (Physics.Raycast(c + Vector3.up * 0.5f, Vector3.down, out var gh, 60f, mask, QueryTriggerInteraction.Ignore)) h = Mathf.Max(0f, c.y - gh.point.y);
-                float rg = Mathf.Sqrt(Mathf.Max(0.25f, r * r - h * h));
+                float hgt = 0f;
+                if (Physics.Raycast(c + Vector3.up * 0.5f, Vector3.down, out var gh, 60f, mask, QueryTriggerInteraction.Ignore)) hgt = Mathf.Max(0f, c.y - gh.point.y);
+                float rg = Mathf.Sqrt(Mathf.Max(0.25f, r * r - hgt * hgt));
                 for (int i = 0; i < 96; i++)
                 {
                     float a = i * Mathf.PI * 2f / 96f;
