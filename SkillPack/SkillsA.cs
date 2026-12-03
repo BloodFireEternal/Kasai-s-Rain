@@ -505,6 +505,14 @@ namespace SkillPack
                 float len = seg.magnitude;
                 Vector3 d2 = len > 0.1f ? seg / len : dir;
                 Kit.Fx("RoR2/Base/Merc/MercAssaulterEffect.prefab", pos, 1f, Util.QuaternionSafeLookRotation(d2));
+                // A visible phantom flying the hop (local visual): the Evis blade ghost glides from one enemy to the next.
+                var gp = Plugin.Load<GameObject>("RoR2/Base/Merc/EvisProjectileGhost.prefab");
+                if (gp)
+                {
+                    var ph = Object.Instantiate(gp, pos, Util.QuaternionSafeLookRotation(d2));
+                    foreach (var c in ph.GetComponentsInChildren<MonoBehaviour>(true)) if (c is VFXAttributes || c is ProjectileGhostController) Object.Destroy(c);
+                    ph.AddComponent<PhantomGlide>().Go(pos, end, 0.14f);
+                }
                 var hit = new HashSet<HealthComponent>();
                 foreach (var h in Physics.SphereCastAll(pos, 2f, d2, Mathf.Max(len, 0.1f), LayerIndex.entityPrecise.mask, QueryTriggerInteraction.Collide))
                 {
@@ -836,5 +844,20 @@ namespace SkillPack
             base.OnExit();
         }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Pain;
+    }
+}
+
+namespace SkillPack
+{
+    public class PhantomGlide : MonoBehaviour
+    {
+        Vector3 a, b; float dur, t;
+        public void Go(Vector3 from, Vector3 to, float d) { a = from; b = to; dur = Mathf.Max(0.05f, d); }
+        void Update()
+        {
+            t += Time.deltaTime;
+            transform.position = Vector3.Lerp(a, b, Mathf.Clamp01(t / dur));
+            if (t >= dur + 0.15f) Destroy(gameObject);
+        }
     }
 }

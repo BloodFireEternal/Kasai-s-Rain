@@ -53,7 +53,7 @@ namespace SkillPack
                         lr.colorGradient = gr;
                     }
                     if (TracerFx.GetComponent<EffectComponent>()) ContentAddition.AddEffect(TracerFx);
-                    else Plugin.Log.LogWarning("Evaporate tracer clone has no EffectComponent");
+                    else { Plugin.Log.LogWarning("Evaporate tracer clone has no EffectComponent, using the stock corrupt beam."); TracerFx = null; }
                 }
             }
             catch (System.Exception ex) { Plugin.Log.LogWarning("Evaporate tracer clone: " + ex.Message); }
