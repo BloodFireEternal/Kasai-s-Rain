@@ -62,7 +62,22 @@ namespace SkillPack
 
             GameObject visualRoot = null;
             var pc = Projectile.GetComponent<ProjectileController>();
-            var visual = Plugin.Load<GameObject>("RoR2/Base/Huntress/HuntressGlaiveOrbEffect.prefab");
+            // Prefer the real, solid glaive model and material; the orb effect only carries blue additive glow and pulsing.
+            var solid = Plugin.Load<GameObject>("RoR2/Base/Huntress/mdlHuntressGlaive.fbx");
+            var solidMat = Plugin.Load<Material>("RoR2/Base/Huntress/matHuntressGlaive.mat");
+            var visual = solid ? null : Plugin.Load<GameObject>("RoR2/Base/Huntress/HuntressGlaiveOrbEffect.prefab");
+            if (solid)
+            {
+                var m = Object.Instantiate(solid, Projectile.transform);
+                m.name = "SeverGlaiveModel";
+                m.transform.localPosition = Vector3.zero; m.transform.localRotation = Quaternion.identity;
+                foreach (var c in m.GetComponentsInChildren<Component>(true))
+                    if (!(c is Transform) && !(c is Renderer) && !(c is MeshFilter)) { try { Object.DestroyImmediate(c); } catch { } }
+                foreach (var r in m.GetComponentsInChildren<Renderer>(true)) { if (solidMat) r.sharedMaterial = solidMat; r.enabled = true; }
+                m.SetActive(true);
+                visualRoot = m;
+                Plugin.Log.LogInfo("Sever: using the solid Huntress glaive model, renderers=" + m.GetComponentsInChildren<Renderer>(true).Length + " material=" + (solidMat ? solidMat.name : "none"));
+            }
             if (pc) pc.ghostPrefab = null;   // the glaive model is a child of the projectile, not a separate ghost
             if (visual)
             {
