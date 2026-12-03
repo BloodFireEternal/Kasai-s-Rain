@@ -98,10 +98,13 @@ namespace SkillPack
                 if (ex)
                 {
                     ex.blastRadius = 6f; ex.blastDamageCoefficient = 1f;
+                    ex.destroyOnWorld = true; ex.destroyOnEnemy = true; ex.lifetime = 3f;   // shot straight: bursts on whatever it hits
                     var cg = Plugin.Load<GameObject>("RoR2/Base/Commando/CommandoGrenadeProjectile.prefab");
                     var cgx = cg ? cg.GetComponent<ProjectileImpactExplosion>() : null;
                     if (cgx) { ex.impactEffect = cgx.impactEffect; ex.explosionEffect = cgx.explosionEffect; }   // fiery only, replacing the green one
                 }
+                var mrb = MiniGrenade.GetComponent<Rigidbody>();
+                if (mrb) mrb.useGravity = false;   // flies straight like a shot, not a lob
                 MiniGrenade.transform.localScale *= 0.5f;
                 ContentAddition.AddProjectile(MiniGrenade);
             }
@@ -268,10 +271,16 @@ namespace SkillPack
             {
                 fired = true;
                 var ray = GetAimRay();
-                var rot = Util.QuaternionSafeLookRotation(ray.direction + Vector3.up * 0.12f);
+                // from the gun's muzzle, aimed at whatever the reticle is on
+                var mz = Muz("MuzzleGun", "MuzzleShotgun", "MuzzleRight", "HandR");
+                Vector3 from = mz ? mz.position : ray.origin;
+                Vector3 target = Physics.Raycast(ray, out var ah, 300f, LayerIndex.CommonMasks.bullet, QueryTriggerInteraction.Ignore) ? ah.point : ray.origin + ray.direction * 300f;
+                Vector3 dirShot = (target - from).normalized;
+                if (Vector3.Dot(dirShot, ray.direction) < 0.5f) dirShot = ray.direction;
+                var rot = Util.QuaternionSafeLookRotation(dirShot);
                 if (CaptainKit.MiniGrenade)
-                    ProjectileManager.instance.FireProjectile(CaptainKit.MiniGrenade, ray.origin, rot, gameObject, damageStat * 4.5f, 300f, RollCrit(),
-                        DamageColorIndex.Default, null, Mathf.Lerp(45f, 85f, c));
+                    ProjectileManager.instance.FireProjectile(CaptainKit.MiniGrenade, from, rot, gameObject, damageStat * 4.5f, 300f, RollCrit(),
+                        DamageColorIndex.Default, null, Mathf.Lerp(110f, 170f, c));
                 TryPlay(new[] { "Gesture, Override", "Gesture, Additive" }, new[] { "FireCaptainShotgun", "FireShotgun" }, 0.3f);
                 outer.SetNextStateToMain();
             }
