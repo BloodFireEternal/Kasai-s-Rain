@@ -1,0 +1,135 @@
+using EntityStates;
+using R2API;
+using RoR2;
+using RoR2.Projectile;
+using RoR2.Skills;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.Networking;
+
+namespace SkillPack
+{
+    // Engineer primary alt: the stock grenade launcher, but the grenades stick, arm after 1 second and blow when an enemy is in range.
+    public static class EngiStickyKit
+    {
+        public static SkillDef Def;
+        public static GameObject Proj, Stock;
+        const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+
+        public static void Register()
+        {
+            var body = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiBody.prefab");
+            var stockDef = Plugin.Load<SkillDef>("RoR2/Base/Engi/EngiBodyFireGrenade.asset");
+            var src = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiGrenadeProjectile.prefab");
+            if (!body || !stockDef || !src) { Plugin.Log.LogError("Sticky Grenades: Engi grenade assets not found."); return; }
+
+            Proj = PrefabAPI.InstantiateClone(src, "EngiStickyGrenade", true);
+            var ex = Proj.GetComponent<ProjectileImpactExplosion>();
+            if (ex) Object.DestroyImmediate(ex);
+            var simple = Proj.GetComponent<ProjectileSimple>();
+            if (simple) simple.lifetime = 30f;
+            var stick = Proj.GetComponent<ProjectileStickOnImpact>() ?? Proj.AddComponent<ProjectileStickOnImpact>();
+            stick.ignoreWorld = false; stick.ignoreCharacters = false; stick.alignNormals = false; stick.attachToCharacter = true;
+            Proj.AddComponent<StickyGrenadeBehaviour>();
+            ContentAddition.AddProjectile(Proj);
+
+            Def = Object.Instantiate(stockDef);
+            ((Object)Def).name = "EngiStickyGrenades"; Def.skillName = "EngiStickyGrenades";
+            Def.skillNameToken = "SKILLPACK_ENGISTICKY_NAME"; Def.skillDescriptionToken = "SKILLPACK_ENGISTICKY_DESC";
+            LanguageAPI.Add(Def.skillNameToken, "Sticky Grenades");
+            LanguageAPI.Add(Def.skillDescriptionToken, "Charge and fire grenades that <style=cIsUtility>stick</style> to what they hit. After <style=cIsUtility>1 second</style> they arm: an enemy already in range makes them detonate, otherwise their range shows and <style=cIsDamage>any enemy that enters it sets them off</style>.");
+            ContentAddition.AddSkillDef(Def);
+            var loc = body.GetComponent<SkillLocator>();
+            Plugin.AddVariant(body, loc.primary, Def);
+            Kit.Defs["EngiStickyGrenades"] = Def;
+            Kit.Try("Sticky icon", () => { if (Def.icon) Def.icon = IconKit.Map(Def.icon, c => IconKit.Hue(c, 0.3f, 1.2f)); });
+
+            // The stock firing state reads one shared projectile field; point it at the sticky one only for this skill.
+            var fire = typeof(EntityStates.Engi.EngiWeapon.FireGrenades).GetMethod("FireGrenade", F);
+            if (fire != null)
+            {
+                Stock = (GameObject)typeof(EntityStates.Engi.EngiWeapon.FireGrenades).GetField("projectilePrefab", F).GetValue(null);
+                var h = new HarmonyLib.Harmony("com.bloodfireeternal.skillpack.stickygrenades");
+                h.Patch(fire, prefix: new HarmonyLib.HarmonyMethod(typeof(EngiStickyKit).GetMethod(nameof(Prefix), System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)));
+            }
+            else Plugin.Log.LogWarning("Sticky Grenades: FireGrenade not found.");
+        }
+
+        static void Prefix(EntityStates.Engi.EngiWeapon.FireGrenades __instance)
+        {
+            try
+            {
+                var loc = __instance.outer ? __instance.outer.GetComponent<SkillLocator>() : null;
+                bool sticky = loc && loc.primary && loc.primary.skillDef == Def;
+                var fld = typeof(EntityStates.Engi.EngiWeapon.FireGrenades).GetField("projectilePrefab", F);
+                if (Stock == null) Stock = (GameObject)fld.GetValue(null);
+                fld.SetValue(null, sticky ? Proj : Stock);
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Sticky grenade swap: " + e.Message); }
+        }
+    }
+
+    public class StickyGrenadeBehaviour : MonoBehaviour
+    {
+        const float Radius = 6f, ArmTime = 1f;
+        bool stuck, armed; float stuckAt, armedAt, scan;
+        ZoneVisual zone; Vector3 zonePos;
+        ProjectileController pc; ProjectileDamage dmg; TeamFilter team;
+
+        void Awake()
+        {
+            pc = GetComponent<ProjectileController>(); dmg = GetComponent<ProjectileDamage>(); team = GetComponent<TeamFilter>();
+            var st = GetComponent<ProjectileStickOnImpact>();
+            if (st) st.stickEvent.AddListener(OnStuck);
+        }
+
+        void OnStuck() { if (!stuck) { stuck = true; stuckAt = Time.time; } }
+
+        List<HealthComponent> EnemiesIn()
+        {
+            var list = new List<HealthComponent>(); var seen = new HashSet<HealthComponent>();
+            var ti = team ? team.teamIndex : TeamIndex.Player;
+            foreach (var c in Physics.OverlapSphere(transform.position, Radius, LayerIndex.entityPrecise.mask, QueryTriggerInteraction.Collide))
+            {
+                var hb = c.GetComponent<HurtBox>(); var hc = hb ? hb.healthComponent : null;
+                if (!hc || !hc.alive || !seen.Add(hc) || hc.body.teamComponent.teamIndex == ti) continue;
+                list.Add(hc);
+            }
+            return list;
+        }
+
+        void Update()
+        {
+            if (!stuck) return;
+            if (!armed && Time.time - stuckAt >= ArmTime)
+            {
+                armed = true; armedAt = Time.time;
+                zonePos = transform.position;
+                zone = new ZoneVisual(zonePos, Radius, new Color(1f, 0.8f, 0.2f));
+            }
+            if (!armed || !NetworkServer.active) return;
+            scan -= Time.deltaTime;
+            if (scan > 0f) return;
+            scan = 0.1f;
+            if (EnemiesIn().Count > 0) Explode();
+        }
+
+        void Explode()
+        {
+            var owner = pc ? pc.owner : null;
+            var ob = owner ? owner.GetComponent<CharacterBody>() : null;
+            new BlastAttack
+            {
+                attacker = owner, inflictor = gameObject, teamIndex = team ? team.teamIndex : TeamIndex.Player,
+                position = transform.position, radius = Radius, baseDamage = dmg ? dmg.damage : 0f, baseForce = dmg ? dmg.force : 0f,
+                crit = dmg && dmg.crit, falloffModel = BlastAttack.FalloffModel.None, procCoefficient = 1f,
+                attackerFiltering = AttackerFiltering.NeverHitSelf, damageColorIndex = DamageColorIndex.Default
+            }.Fire();
+            Kit.Fx("RoR2/Base/Engi/EngiGrenadeExplosion.prefab", transform.position, Radius / 4f);
+            Destroy(gameObject);
+        }
+
+        void OnDestroy() { if (zone != null) zone.Destroy(); }
+    }
+}
