@@ -349,14 +349,28 @@ namespace SkillPack
         static IEnumerator Smoke(Vector3 c)
         {
             float t = 0f, fx = 0f;
+            var zone = new ZoneVisual(c, 12f, new Color(0.6f, 0.62f, 0.66f));
+            var inside = new HashSet<CharacterBody>();
             while (t < 10f)
             {
-                if (fx <= 0f) { fx = 2f; Kit.Fx("RoR2/Base/Bandit2/Bandit2SmokeBomb.prefab", c, 1f); }
+                if (fx <= 0f)
+                {
+                    fx = 0.6f;
+                    Kit.Fx("RoR2/Base/Bandit2/Bandit2SmokeBomb.prefab", c, 1f);
+                    for (int i = 0; i < 4; i++)   // smoke rolling across the whole zone
+                    {
+                        var o = Random.insideUnitCircle * 11f;
+                        Kit.Fx("RoR2/Base/Bandit2/Bandit2SmokeBomb.prefab", c + new Vector3(o.x, 0.2f, o.y), 0.6f);
+                    }
+                }
+                inside.Clear();
                 foreach (var b in new List<CharacterBody>(CharacterBody.readOnlyInstancesList))
-                    if (b && Vector3.Distance(b.corePosition, c) <= 12f) b.AddTimedBuff(RoR2Content.Buffs.Cloak, 1f);
+                    if (b && Vector3.Distance(b.corePosition, c) <= 12f) { b.AddTimedBuff(RoR2Content.Buffs.Cloak, 1f); inside.Add(b); }
+                zone.Mark(inside);
                 t += 0.2f; fx -= 0.2f;
                 yield return new WaitForSeconds(0.2f);
             }
+            zone.Destroy();
         }
     }
 

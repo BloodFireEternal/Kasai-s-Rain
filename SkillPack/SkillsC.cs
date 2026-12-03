@@ -157,30 +157,22 @@ namespace SkillPack
             var body = owner ? owner.GetComponent<CharacterBody>() : null;
             if (!body) yield break;
             float radius = corrupted ? 14f : 9f, interval = corrupted ? 0.25f : 0.5f, t = 0f;
-            GameObject zone = null;
-            try
-            {
-                var zp = Plugin.Load<GameObject>("RoR2/Base/Common/TeamAreaIndicator, FullSphere.prefab");
-                var zm = Plugin.Load<Material>("RoR2/Base/Nullifier/matNullifierZoneAreaIndicator.mat");
-                if (zp)
-                {
-                    zone = Object.Instantiate(zp, c, Quaternion.identity);
-                    zone.transform.localScale = Vector3.one * radius;
-                    foreach (var tc in zone.GetComponentsInChildren<TeamAreaIndicator>(true)) Object.Destroy(tc);
-                    if (zm) foreach (var r in zone.GetComponentsInChildren<Renderer>(true)) { var ms = new Material[r.sharedMaterials.Length]; for (int i = 0; i < ms.Length; i++) ms[i] = zm; r.sharedMaterials = ms; }
-                }
-            }
-            catch (System.Exception e) { Plugin.Log.LogWarning("Boil zone: " + e.Message); }
+            var zone = new ZoneVisual(c, radius, new Color(0.55f, 0.2f, 0.9f));
+            var inside = new HashSet<CharacterBody>();
             while (t < 6f)
             {
                 var o = Random.insideUnitCircle * radius * 0.9f;
                 Kit.Fx("RoR2/DLC1/VoidSurvivor/VoidSurvivorMegaBlasterExplosionSmall.prefab", c + new Vector3(o.x, 0.3f, o.y), 1.2f);
                 foreach (var hc in Kit.Enemies(owner, c, radius))
                     Kit.Hit(hc, owner, body.damage * 0.35f, Vector3.zero, DamageType.Generic, 0.2f);
+                inside.Clear();
+                foreach (var cb in new List<CharacterBody>(CharacterBody.readOnlyInstancesList))
+                    if (cb && Vector3.Distance(cb.corePosition, c) <= radius) inside.Add(cb);
+                zone.Mark(inside);
                 t += interval;
                 yield return new WaitForSeconds(interval);
             }
-            if (zone) Object.Destroy(zone);
+            zone.Destroy();
         }
     }
 
