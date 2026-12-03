@@ -60,6 +60,7 @@ namespace SkillPack
                 if (c.GetType().Namespace == "RoR2.Projectile") Object.DestroyImmediate(c);
             }
 
+            GameObject visualRoot = null;
             var pc = Projectile.GetComponent<ProjectileController>();
             var visual = Plugin.Load<GameObject>("RoR2/Base/Huntress/HuntressGlaiveOrbEffect.prefab");
             if (pc) pc.ghostPrefab = null;   // the glaive model is a child of the projectile, not a separate ghost
@@ -67,6 +68,7 @@ namespace SkillPack
             {
                 var model = Object.Instantiate(visual, Projectile.transform);   // child of the prefab clone
                 model.name = "SeverGlaiveModel";
+                visualRoot = model;
                 model.transform.localPosition = Vector3.zero;
                 model.transform.localRotation = Quaternion.identity;
                 // Effect prefab -> plain visual: drop the effect/orb scripts, keep meshes, trails and particles.
@@ -80,7 +82,7 @@ namespace SkillPack
                     // Keep only the solid glaive: drop trails, particle/line renderers and additive/distortion quads (the blue pulse).
                     string sh = r.sharedMaterial && r.sharedMaterial.shader ? r.sharedMaterial.shader.name : "none";
                     bool junk = r is TrailRenderer || r is ParticleSystemRenderer || r is LineRenderer
-                                || sh.Contains("Particle") || sh.Contains("Additive") || sh.Contains("Distortion") || sh.Contains("FX");
+                                || r.name.ToLower().Contains("donut") || sh.Contains("Cloud Remap") || sh.Contains("Distortion");
                     Plugin.Log.LogInfo("Sever glaive renderer: " + r.name + " (" + r.GetType().Name + ", shader " + sh + ") " + (junk ? "REMOVED" : "kept"));
                     if (junk) Object.DestroyImmediate(r); else r.enabled = true;
                 }
@@ -88,6 +90,11 @@ namespace SkillPack
                 Plugin.Log.LogInfo("Sever glaive model renderers: " + model.GetComponentsInChildren<Renderer>(true).Length);
             }
             else Plugin.Log.LogError("Sever: Laser Glaive visual not found.");
+            // Anything else visual left on the projectile itself (not the glaive model) is the stray blue pulse: remove it.
+            foreach (var r in Projectile.GetComponentsInChildren<Renderer>(true))
+                if (!r.transform.IsChildOf(visualRoot ? visualRoot.transform : Projectile.transform) || !visualRoot) { if (visualRoot) { Plugin.Log.LogInfo("Sever stray renderer removed: " + r.name); Object.DestroyImmediate(r); } }
+            foreach (var ps in Projectile.GetComponentsInChildren<ParticleSystem>(true)) { Plugin.Log.LogInfo("Sever stray particles removed: " + ps.name); Object.DestroyImmediate(ps.gameObject); }
+            foreach (var l in Projectile.GetComponentsInChildren<Light>(true)) { Plugin.Log.LogInfo("Sever stray light removed: " + l.name); Object.DestroyImmediate(l.gameObject); }
             Projectile.transform.localScale *= Scale;
 
             var overlap = Projectile.GetComponent<ProjectileOverlapAttack>();

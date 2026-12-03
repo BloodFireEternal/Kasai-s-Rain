@@ -110,8 +110,7 @@ namespace SkillPack
                     damageType = DamageType.Generic,
                     damageColorIndex = DamageColorIndex.Void
                 });
-                var imp = Plugin.Load<GameObject>(corrupted ? "RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamImpactCorrupt.prefab" : "RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamImpact.prefab");
-                if (imp) EffectManager.SpawnEffect(imp, new EffectData { origin = hc.body.corePosition, scale = radius }, true);
+
             }
         }
 
@@ -186,16 +185,18 @@ namespace SkillPack
             base.OnEnter();
             vsc = GetComponent<VoidSurvivorController>();
             if (!Play("RoR2/DLC1/VoidSurvivor/EntityStates.VoidSurvivor.Weapon.ChargeHandBeam.asset", "ChargeHandBeam", EvaporateSkill.ChargeTime)) Plugin.Log.LogWarning("Evaporate: no charge animation found");
-            // Charge effect on the muzzle (only the owner sees it).
+            // The game's own black-hole charge effect at the hand (corrupted variant when corrupted), not recoloured.
             try
             {
-                var cfx = Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamCharge.prefab");
+                bool corr = vsc && vsc.isCorrupted;
+                var cfx = Plugin.Load<GameObject>(corr ? "RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamChargeCorrupt.prefab" : "RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamCharge.prefab");
                 var m = Muzzle();
                 if (cfx && isAuthority)
                 {
                     chargeFx = Object.Instantiate(cfx, m ? m : gameObject.transform);
                     chargeFx.transform.localPosition = Vector3.zero;
-                    foreach (var ps in chargeFx.GetComponentsInChildren<ParticleSystem>(true)) { var main = ps.main; main.startColor = EvaporateSkill.Light(main.startColor.color); }
+                    chargeFx.transform.localRotation = Quaternion.identity;
+                    Plugin.Log.LogInfo("Evaporate charge effect on " + (m ? m.name : "body (no muzzle found)"));
                 }
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("Evaporate charge effect: " + e.Message); }
@@ -216,6 +217,25 @@ namespace SkillPack
             endWidth = Mathf.Lerp(0.5f, 1.1f, charge);
             startWidth = endWidth * mult * 1.0f;   // corrupted: starts twice as big, then shrinks back on firing
             if (corrupted) startWidth = endWidth * 2f;
+
+            // Impact bursts on everything the beam passes through, in the same light purple as the beam (local to the caster).
+            try
+            {
+                var imp = Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamImpact.prefab");
+                float rad = Mathf.Lerp(EvaporateSkill.BaseRadius, EvaporateSkill.MaxRadius, charge) * mult;
+                var seenH = new HashSet<HealthComponent>();
+                foreach (var h in Physics.SphereCastAll(ray.origin, rad, ray.direction, length, LayerIndex.entityPrecise.mask, QueryTriggerInteraction.Collide))
+                {
+                    var hb = h.collider.GetComponent<HurtBox>();
+                    var hc = hb ? hb.healthComponent : null;
+                    if (!imp || !hc || !hc.alive || !seenH.Add(hc) || hc.body == characterBody || hc.body.teamComponent.teamIndex == characterBody.teamComponent.teamIndex) continue;
+                    var go = Object.Instantiate(imp, hc.body.corePosition, Quaternion.identity);
+                    go.transform.localScale = Vector3.one * rad;
+                    XiColor.RecolorObject(go, EvaporateSkill.Light);
+                    Object.Destroy(go, 2f);
+                }
+            }
+            catch (System.Exception ex) { Plugin.Log.LogWarning("Evaporate impact: " + ex.Message); }
 
             if (NetworkServer.active) EvaporateSkill.Apply(gameObject, ray.origin, ray.direction, charge, corrupted);
             else new EvaporateMessage(gameObject, ray.origin, ray.direction, charge, corrupted).Send(R2API.Networking.NetworkDestination.Server);
@@ -248,7 +268,7 @@ namespace SkillPack
             {
                 charge = EvaporateSkill.Charge01(fixedAge);
                 // Grow the charge effect while holding; twice as big when corrupted.
-                if (chargeFx) chargeFx.transform.localScale = Vector3.one * Mathf.Lerp(0.5f, 1.5f, charge) * ((vsc && vsc.isCorrupted) ? 2f : 1f);
+                if (chargeFx) chargeFx.transform.localScale = Vector3.one * Mathf.Lerp(0.6f, 1.6f, charge) * ((vsc && vsc.isCorrupted) ? 2f : 1f);
                 if (isAuthority && (!inputBank.skill1.down && fixedAge >= 0.1f)) Fire();
                 return;
             }
