@@ -103,6 +103,51 @@ namespace SkillPack
     // The Xi Barrier: a sphere parented to the Artificer herself, so it can never drift away from her.
     public class XiBarrierShell : MonoBehaviour
     {
+        public static readonly System.Collections.Generic.List<XiBarrierShell> Active = new System.Collections.Generic.List<XiBarrierShell>();
+        static bool patched;
+        void OnEnable() { Active.Add(this); if (!patched) { patched = true; PatchBullets(); } }
+        void OnDisable() { Active.Remove(this); }
+
+        // Hitscan and beam attacks are BulletAttacks: cut any enemy shot that enters the barrier short at its surface.
+        static void PatchBullets()
+        {
+            try
+            {
+                var h = new HarmonyLib.Harmony("com.bloodfireeternal.skillpack.xibarrierbullets");
+                h.Patch(typeof(BulletAttack).GetMethod("Fire", System.Type.EmptyTypes),
+                    prefix: new HarmonyLib.HarmonyMethod(typeof(XiBarrierShell).GetMethod(nameof(BulletPrefix), System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)));
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Xi barrier bullet patch: " + e.Message); }
+        }
+
+        static void BulletPrefix(BulletAttack __instance)
+        {
+            try
+            {
+                if (Active.Count == 0 || __instance == null) return;
+                var ownerBody = __instance.owner ? __instance.owner.GetComponent<CharacterBody>() : null;
+                foreach (var s in Active)
+                {
+                    if (!s) continue;
+                    var body = s.GetComponent<CharacterBody>();
+                    if (!body) continue;
+                    if (ownerBody && ownerBody.teamComponent.teamIndex == body.teamComponent.teamIndex) continue;
+                    Vector3 c = body.corePosition, o = __instance.origin, d = __instance.aimVector.normalized;
+                    float R = XiSkills.BarrierRadius;
+                    Vector3 oc = o - c;
+                    if (oc.sqrMagnitude < R * R) continue;                 // shooter is inside the barrier
+                    float bq = Vector3.Dot(oc, d), cq = oc.sqrMagnitude - R * R, disc = bq * bq - cq;
+                    if (disc < 0f) continue;
+                    float t = -bq - Mathf.Sqrt(disc);                      // distance to where the shot meets the barrier
+                    if (t < 0f || t > __instance.maxDistance) continue;
+                    __instance.maxDistance = t;
+                    var fx = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/OmniExplosionVFXMinorConstruct.prefab");
+                    if (fx) EffectManager.SpawnEffect(fx, new EffectData { origin = o + d * t, scale = 0.8f }, false);
+                }
+            }
+            catch { }
+        }
+
         GameObject sphere;
         void Start()
         {
