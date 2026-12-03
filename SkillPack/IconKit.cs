@@ -57,6 +57,14 @@ namespace SkillPack
             return Color.HSVToRGB(h, Mathf.Clamp01(s * 0.7f), v * 0.28f);
         }
 
+        // Yellow / orange parts become Loader blue.
+        public static Color ToLoaderBlue(Color c)
+        {
+            Color.RGBToHSV(c, out float h, out float s, out float v);
+            if (s > 0.2f && h > 0.02f && h < 0.22f) { var o = Color.HSVToRGB(0.58f, Mathf.Min(1f, s * 0.9f), v); o.a = c.a; return o; }
+            return c;
+        }
+
         // Top-left half from a, bottom-right half from b, split along the bottom-left / top-right diagonal.
         public static Sprite Split(Sprite a, Sprite b)
         {

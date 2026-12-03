@@ -363,10 +363,15 @@ namespace SkillPack
 
         public static void Register()
         {
-            Kit.Reg("RoR2/Base/Loader/LoaderBody.prefab", "secondary", "LoaderHarpoon", "Grappling Harpoon",
+            var harpoon = Kit.Reg("RoR2/Base/Loader/LoaderBody.prefab", "secondary", "LoaderHarpoon", "Grappling Harpoon",
                 "Fire a harpoon that lodges in enemies and surfaces. <style=cIsUtility>Small enemies are dragged to you</style>; heavy enemies, bosses and surfaces " +
                 "<style=cIsUtility>weakly drag you</style> instead. <style=cIsDamage>Hold to detach all harpoons</style>, striking each lodged enemy for <style=cIsDamage>200% damage</style> per harpoon.",
                 typeof(FireHarpoonState), 4f, "RoR2/Base/Loader/FireHook.asset");
+            Kit.Try("Harpoon icon", () =>
+            {
+                var ic = IconKit.Of("RoR2/Base/Toolbot/ToolbotBodyFireSpear.asset", IconKit.ToLoaderBlue);
+                if (ic && harpoon != null) harpoon.icon = ic;
+            });
             var g = Plugin.Load<GameObject>("RoR2/Base/Loader/LoaderHookGhost.prefab");
             var lr = g ? g.GetComponentInChildren<LineRenderer>(true) : null;
             Rope = Plugin.Load<Material>("RoR2/Base/Toolbot/matRebarTrail.mat") ?? (lr ? lr.sharedMaterial : null);
