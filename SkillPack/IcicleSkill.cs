@@ -15,7 +15,7 @@ namespace SkillPack
 
         public static void Register()
         {
-            Kit.Reg("RoR2/Base/Mage/MageBody.prefab", "primary", "MageIcicle", "Icicle",
+            Kit.Reg("RoR2/Base/Mage/MageBody.prefab", "primary", "MageIcicle", "Icepicks",
                 "<style=cIsUtility>Hold</style> to loose a rapid stream of tiny <style=cIsDamage>piercing</style> ice spears for <style=cIsDamage>35% damage</style> each, <style=cIsUtility>chilling</style> what they hit. Up to <style=cIsUtility>3 spears</style> form at once, each one a third further along than the last.",
                 typeof(IcicleState), 0f, "RoR2/Base/Mage/MageBodyIceBomb.asset", "Weapon", true, false);
             Kit.Try("Icicle tracer", () =>
