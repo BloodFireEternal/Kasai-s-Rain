@@ -64,11 +64,12 @@ namespace SkillPack
             // Confirm skill that temporarily replaces the primary while aiming (a copy of the stock Diablo Strike one).
             Kit.Try("Downpour confirm", () =>
             {
-                var stock = Plugin.Load<SkillDef>("RoR2/Base/Captain/PrepAirstrikeAlt.asset");
+                var stock = Plugin.Load<SkillDef>("RoR2/Base/Captain/CallAirstrikeAlt.asset");
                 if (!stock) return;
                 ConfirmDef = Object.Instantiate(stock);
                 ((Object)ConfirmDef).name = "DownpourConfirm"; ConfirmDef.skillName = "DownpourConfirm";
                 ConfirmDef.activationState = new SerializableEntityStateType(typeof(DownpourAimState));
+                ConfirmDef.baseRechargeInterval = 0f; ConfirmDef.baseMaxStock = 1;
                 ContentAddition.AddSkillDef(ConfirmDef);
                 ContentAddition.AddEntityState(typeof(DownpourAimState), out _);
             });
@@ -83,6 +84,13 @@ namespace SkillPack
                     var g = PrefabAPI.InstantiateClone(pc.ghostPrefab, "CaptainMiniGrenadeGhost", false);
                     g.transform.localScale *= 0.4f;
                     BlackBomb(g);
+                    // the Engineer grenade ghost carries its own radius ring; drop it so only one range shows
+                    foreach (var t in g.GetComponentsInChildren<Transform>(true))
+                    {
+                        if (t == g.transform) continue;
+                        string n = t.name.ToLower();
+                        if (n.Contains("indicator") || n.Contains("area") || n.Contains("radius") || n.Contains("range")) Object.Destroy(t.gameObject);
+                    }
                     pc.ghostPrefab = g;
                     MiniGhost = g;
                 }
@@ -92,7 +100,7 @@ namespace SkillPack
                     ex.blastRadius = 6f; ex.blastDamageCoefficient = 1f;
                     var cg = Plugin.Load<GameObject>("RoR2/Base/Commando/CommandoGrenadeProjectile.prefab");
                     var cgx = cg ? cg.GetComponent<ProjectileImpactExplosion>() : null;
-                    if (cgx && cgx.impactEffect) ex.impactEffect = cgx.impactEffect;   // fiery, not green
+                    if (cgx) { ex.impactEffect = cgx.impactEffect; ex.explosionEffect = cgx.explosionEffect; }   // fiery only, replacing the green one
                 }
                 MiniGrenade.transform.localScale *= 0.5f;
                 ContentAddition.AddProjectile(MiniGrenade);
@@ -152,11 +160,19 @@ namespace SkillPack
     // Pressing the utility replaces the primary with the aim/confirm skill, like the stock airstrikes.
     public class DownpourSetupState : KState
     {
-        GenericSkill primary;
+        public static DownpourSetupState Current;
+        GenericSkill primary; bool unset;
+        public void Cleanup()
+        {
+            if (unset) return;
+            unset = true;
+            if (primary && CaptainKit.ConfirmDef) primary.UnsetSkillOverride(this, CaptainKit.ConfirmDef, GenericSkill.SkillOverridePriority.Contextual);
+        }
         public override void OnEnter()
         {
             base.OnEnter();
             primary = skillLocator ? skillLocator.primary : null;
+            Current = this;
             if (primary && CaptainKit.ConfirmDef) primary.SetSkillOverride(this, CaptainKit.ConfirmDef, GenericSkill.SkillOverridePriority.Contextual);
             TryPlay(new[] { "Gesture, Override" }, new[] { "PrepAirstrike" }, 0.3f);
         }
@@ -171,7 +187,8 @@ namespace SkillPack
         }
         public override void OnExit()
         {
-            if (primary && CaptainKit.ConfirmDef) primary.UnsetSkillOverride(this, CaptainKit.ConfirmDef, GenericSkill.SkillOverridePriority.Contextual);
+            Cleanup();
+            if (Current == this) Current = null;
             base.OnExit();
         }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
@@ -189,18 +206,17 @@ namespace SkillPack
             base.OnEnter();
             if (endpointVisualizerTransform) endpointVisualizerTransform.localScale = Vector3.one * Radius;
         }
+        public override void OnExit()
+        {
+            base.OnExit();
+            if (DownpourSetupState.Current != null) DownpourSetupState.Current.Cleanup();   // always hand the primary button back
+        }
         public override void ModifyProjectile(ref FireProjectileInfo info)
         {
             base.ModifyProjectile(ref info);
             var shell = Plugin.Load<GameObject>("RoR2/Base/Captain/CaptainAirstrikeProjectile1.prefab");
             if (shell) { info.projectilePrefab = shell; info.damage = damageStat * 6f; }
             SkillOps.Send(gameObject, "downpour", info.position, Vector3.zero, 0f, 0f, null);
-            if (endpointVisualizerPrefab)
-            {
-                var ring = Object.Instantiate(endpointVisualizerPrefab, info.position, Quaternion.identity);
-                ring.transform.localScale = Vector3.one * Radius;
-                Object.Destroy(ring, 9f);
-            }
         }
     }
 
