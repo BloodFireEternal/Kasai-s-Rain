@@ -61,8 +61,7 @@ namespace SkillPack
                 var s = Plugin.IconOf(icon);
                 if (!s) return;
                 if (scatter != null) scatter.icon = IconKit.Map(s, c => IconKit.Hue(c, 0.07f, 1.7f));
-                var alt = Plugin.IconOf("RoR2/DLC1/Railgunner/Skills.Railgunner.SecondaryAlt1.asset");
-                if (bolt != null) bolt.icon = alt ? IconKit.Map(s, IconKit.PaletteOf(alt)) : IconKit.Map(s, c => IconKit.Hue(c, 0.55f, 1.3f));
+                if (bolt != null) bolt.icon = IconKit.Map(s, c => IconKit.Hue(c, 0.0f, 1.7f));
             });
             Kit.Try("Smart bolt hooks", SmartBoltMarker.Hook);
             Kit.Try("Solar skills", SolarKit.Register);
