@@ -74,7 +74,7 @@ namespace SkillPack
     {
         const float Radius = 6f, ArmTime = 1f;
         bool stuck, armed; float stuckAt, armedAt, scan;
-        ZoneVisual zone; Vector3 zonePos;
+        ZoneVisual zone; GameObject field; Vector3 zonePos;
         ProjectileController pc; ProjectileDamage dmg; TeamFilter team;
 
         static readonly List<StickyGrenadeBehaviour> All = new List<StickyGrenadeBehaviour>();
@@ -119,7 +119,8 @@ namespace SkillPack
             {
                 armed = true; armedAt = Time.time;
                 zonePos = transform.position;
-                zone = new ZoneVisual(zonePos, Radius, new Color(1f, 0.8f, 0.2f));
+                field = SpawnMineField(zonePos, Radius);
+                if (!field) zone = new ZoneVisual(zonePos, Radius, new Color(1f, 0.8f, 0.2f));
             }
             if (!armed || !NetworkServer.active) return;
             scan -= Time.deltaTime;
@@ -143,6 +144,37 @@ namespace SkillPack
             Destroy(gameObject);
         }
 
-        void OnDestroy() { All.Remove(this); if (zone != null) zone.Destroy(); }
+        void OnDestroy() { All.Remove(this); if (zone != null) zone.Destroy(); if (field) Destroy(field); }
+
+        // The Engineer mine's own proximity field: found by name inside the mine prefab and sized to the trigger radius.
+        static GameObject SpawnMineField(Vector3 pos, float radius)
+        {
+            try
+            {
+                foreach (var key in new[] { "RoR2/Base/Engi/EngiMine.prefab", "RoR2/Base/Engi/EngiMineGhost.prefab" })
+                {
+                    var p = Plugin.Load<GameObject>(key);
+                    if (!p) continue;
+                    foreach (var t in p.GetComponentsInChildren<Transform>(true))
+                    {
+                        string n = t.name.ToLower();
+                        if (t == p.transform || !(n.Contains("indicator") || n.Contains("area") || n.Contains("radius") || n.Contains("range") || n.Contains("proximity") || n.Contains("trigger"))) continue;
+                        if (!t.GetComponentInChildren<Renderer>(true)) continue;
+                        var go = Object.Instantiate(t.gameObject, pos, Quaternion.identity);
+                        go.SetActive(true);
+                        go.transform.localScale = t.lossyScale;
+                        float ext = 0f; bool any = false; Bounds bb = default;
+                        foreach (var r in go.GetComponentsInChildren<Renderer>(true)) { if (!any) { bb = r.bounds; any = true; } else bb.Encapsulate(r.bounds); }
+                        if (any) ext = Mathf.Max(bb.extents.x, bb.extents.z);
+                        if (ext > 0.01f) go.transform.localScale *= radius / ext;
+                        Plugin.Log.LogInfo("Sticky grenade field: using " + key + " / " + t.name);
+                        return go;
+                    }
+                }
+                Plugin.Log.LogWarning("Sticky grenade field: no proximity indicator found in the mine prefab, using the generic zone.");
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Sticky grenade field: " + e.Message); }
+            return null;
+        }
     }
 }
