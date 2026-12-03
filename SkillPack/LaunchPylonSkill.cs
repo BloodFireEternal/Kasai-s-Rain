@@ -78,7 +78,7 @@ namespace SkillPack
             ContentAddition.AddProjectile(Projectile);
         }
 
-        public static Vector3 GlowLocal = Vector3.up;
+        public static Vector3 GlowLocal = Vector3.down;   // the stock model's glowing side is its bottom (detection failed in testing, so the fallback is explicit)
     }
 
     // Same throw animation as the Loader's own pylon throw (the sound name is not known, so none is played).
@@ -130,6 +130,7 @@ namespace SkillPack
         float age, orientTimer;
         readonly Dictionary<CharacterBody, float> lastLaunch = new Dictionary<CharacterBody, float>();
         GameObject impactEffect;
+        Vector3 facing = Vector3.up;   // the way the glowing side points: away from the closest surface
 
         void Start()
         {
@@ -156,7 +157,11 @@ namespace SkillPack
             foreach (var d in new[] { Vector3.down, Vector3.up, Vector3.left, Vector3.right, Vector3.forward, Vector3.back })
                 if (Physics.Raycast(transform.position, d, out var hit, SurfaceRange, LayerIndex.world.mask, QueryTriggerInteraction.Ignore) && hit.distance < best)
                 { best = hit.distance; up = hit.normal; }
-            transform.rotation = Quaternion.FromToRotation(LaunchPylonSkill.GlowLocal, up);
+            facing = up;
+            var q = Quaternion.FromToRotation(LaunchPylonSkill.GlowLocal, up);
+            transform.rotation = q;
+            var rb = GetComponent<Rigidbody>();
+            if (rb) rb.rotation = q;
         }
 
         // Launch every friendly body that touches the pylon.
@@ -184,8 +189,8 @@ namespace SkillPack
             // false), so the player can steer freely instead of being locked to a path.
             float g = Mathf.Abs(Physics.gravity.y);
             float wanted = Mathf.Sqrt(2f * g * LaunchPylonSkill.LaunchHeight);
-            float dv = wanted - motor.velocity.y;
-            body.healthComponent.TakeDamageForce(Vector3.up * dv * motor.mass, true, false);
+            Vector3 dv = facing.normalized * wanted - motor.velocity;   // launch along where the pad faces (away from a wall)
+            body.healthComponent.TakeDamageForce(dv * motor.mass, true, false);
 
             if (impactEffect)
                 EffectManager.SpawnEffect(impactEffect, new EffectData { origin = body.footPosition, scale = 2f }, true);
