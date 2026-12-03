@@ -222,6 +222,15 @@ namespace SkillPack
                 {
                     chargeGlow = Object.Instantiate(glow, muzzle.position, muzzle.rotation, muzzle);
                     chargeGlow.transform.localScale = Vector3.one * 0.03f;   // sized to match the beam, and kept for the whole channel
+                    // Particle systems ignore parent scale unless told to follow it, which made the startup far too big.
+                    foreach (var ps in chargeGlow.GetComponentsInChildren<ParticleSystem>(true))
+                    {
+                        var m0 = ps.main; m0.scalingMode = ParticleSystemScalingMode.Hierarchy;
+                        m0.startSizeMultiplier *= 0.5f; m0.startSpeedMultiplier *= 0.5f;
+                    }
+                    foreach (var l in chargeGlow.GetComponentsInChildren<Light>(true)) l.range *= 0.1f;
+                    foreach (var tr in chargeGlow.GetComponentsInChildren<TrailRenderer>(true)) tr.widthMultiplier *= 0.1f;
+                    foreach (var lr in chargeGlow.GetComponentsInChildren<LineRenderer>(true)) lr.widthMultiplier *= 0.1f;
                 }
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("Xi Beam charge glow failed: " + e.Message); }

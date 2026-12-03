@@ -528,6 +528,8 @@ namespace SkillPack
             ContentAddition.AddSkillDef(def);
             Plugin.AddVariant(body, body.GetComponent<SkillLocator>().primary, def);
             Kit.Defs["CrocoSpew"] = def;
+            Plugin.Log.LogInfo("Spew registered: state=" + def.activationState.stateType + ", machine=" + def.activationStateMachineName +
+                               ", primary variants=" + body.GetComponent<SkillLocator>().primary.skillFamily.variants.Length);
         }
     }
 }
