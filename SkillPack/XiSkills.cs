@@ -16,16 +16,16 @@ namespace SkillPack
     {
         public static SkillDef Bolt, Beam, Barrier;
         public static GameObject BarrierPrefab;
-        public const float BarrierDuration = 3f, BarrierCooldown = 10f;
+        public const float BarrierDuration = 5f, BarrierCooldown = 10f, BarrierScale = 3f;
+        public static bool BarrierRegistered;
         public static int BoltShots;
         public static GameObject BoltProjectile;
-        public static BuffDef ArmorBuff;
 
-        public const float ArmorPerStack = 5f, ArmorDuration = 10f;   // each bolt hit: +5 armor for 10s, stacking
-        public const float BeamArmorPerSecond = 10f;                  // extending the beam spends 10 armor/s (one stack per 0.5s)
+        public const float BarrierPerHit = 0.05f;                    // each bolt hit grants barrier worth 5% of max health
+        public const float BeamBarrierPerSecond = 0.10f;             // extending the beam spends barrier worth 10% of max health per second
 
         public const float BoltDamage = 2.2f, BoltInterval = 0.35f, BoltSpeed = 120f;
-        public const float BeamTickDamage = 1.5f, BeamTick = 0.1f, BeamBaseTime = 4f, BeamRange = 45f, BeamCooldown = 10f;
+        public const float BeamTickDamage = 0.375f, BeamTick = 0.1f, BeamBaseTime = 4f, BeamRange = 45f, BeamCooldown = 10f;
 
         public static void Register()
         {
@@ -34,21 +34,21 @@ namespace SkillPack
             var loc = mage.GetComponent<SkillLocator>();
 
             Bolt = Plugin.MakeSkill("MageXiBolt", typeof(XiBoltState), "Weapon", 0f, "Xi Bolt",
-                "Fire a fast lightning bolt for <style=cIsDamage>220% damage</style>. Hitting a target gives <style=cIsUtility>+5 armor for 10s</style> (stacks).");
+                "Fire a fast lightning bolt for <style=cIsDamage>220% damage</style>. Hitting a target grants <style=cIsUtility>barrier equal to 5% of max health</style>.");
             Bolt.mustKeyPress = false;
             Bolt.isCombatSkill = true;
             Bolt.icon = Plugin.IconOf("RoR2/Base/Mage/MageBodyFireLightningBolt.asset");   // her Lightning Bolt icon (recolored to Xi later)
             Plugin.AddVariant(mage, loc.primary, Bolt);
 
             Beam = Plugin.MakeSkill("MageXiBeam", typeof(XiBeamState), "Weapon", BeamCooldown, "Xi Beam",
-                "Hold to channel a beam for 4s, hitting for <style=cIsDamage>150% damage</style> every 0.1s. Keep holding to continue, spending <style=cIsUtility>10 armor per second</style>.");
+                "Hold to channel a beam for 4s, hitting for <style=cIsDamage>37.5% damage</style> every 0.1s. Keep holding to continue, spending <style=cIsUtility>10% max health of barrier per second</style>.");
             Beam.isCombatSkill = true;
             Beam.beginSkillCooldownOnSkillEnd = true;   // the cooldown starts when the channel ends
             Beam.icon = Plugin.IconOf("RoR2/Base/Mage/MageBodyFlyUp.asset");   // her Ion Surge icon (recolored to Xi later)
             Plugin.AddVariant(mage, loc.special, Beam);
 
             Barrier = Plugin.MakeSkill("MageXiBarrier", typeof(XiBarrierState), "Weapon", BarrierCooldown, "Xi Barrier",
-                "Create a large barrier around you that <style=cIsUtility>blocks enemy projectiles</style> for 3s and moves with you.");
+                "Create a huge bubble (3x the Engineer's) around you that <style=cIsUtility>completely blocks enemy projectiles</style> for 5s and moves with you.");
             Barrier.icon = Plugin.IconOf("RoR2/Base/Engi/EngiBodyPlaceBubbleShield.asset");   // reuse the Engineer's bubble shield icon
             Plugin.AddVariant(mage, loc.utility, Barrier);
 
@@ -57,37 +57,19 @@ namespace SkillPack
             BuildArmorBuff();
             XiColor.Apply();   // recolor icons and the shield to the Xi Construct's colors once the game has loaded
             R2API.Networking.NetworkingAPI.RegisterMessageType<XiDrainMessage>();
+            BarrierRegistered = true;
         }
 
         static void BuildArmorBuff()
         {
-            ArmorBuff = ScriptableObject.CreateInstance<BuffDef>();
-            ArmorBuff.name = "SkillPackXiArmor";
-            ArmorBuff.canStack = true;
-            ArmorBuff.buffColor = new Color(0.55f, 0.75f, 1f);
-            ArmorBuff.iconSprite = RoR2Content.Buffs.ArmorBoost ? RoR2Content.Buffs.ArmorBoost.iconSprite : null;   // reuse the stock armor buff icon
-            ContentAddition.AddBuffDef(ArmorBuff);
-
-            R2API.RecalculateStatsAPI.GetStatCoefficients += (body, args) =>
-            {
-                int stacks = body.GetBuffCount(ArmorBuff);
-                if (stacks > 0) args.armorAdd += ArmorPerStack * stacks;
-            };
-
-            // A Xi Bolt hit on a target grants the shooter a stack.
+            // A Xi Bolt hit on a target grants the shooter barrier.
             GlobalEventManager.onServerDamageDealt += report =>
             {
                 var inflictor = report.damageInfo != null ? report.damageInfo.inflictor : null;
                 if (!inflictor || !inflictor.GetComponent<XiBoltMarker>()) return;
-                if (report.attackerBody) report.attackerBody.AddTimedBuff(ArmorBuff, ArmorDuration);
+                var hc = report.attackerBody ? report.attackerBody.healthComponent : null;
+                if (hc) hc.AddBarrier(hc.fullCombinedHealth * BarrierPerHit);
             };
-        }
-
-        static Sprite ShieldIcon()
-        {
-            var engi = Plugin.LoadBody("Prefabs/CharacterBodies/EngiBody");
-            var sl = engi ? engi.GetComponent<SkillLocator>() : null;
-            return sl ? FindIcon(sl.utility, 0, "shield") : null;
         }
 
         // Clone of the Engineer's bubble shield. Its own timing states are replaced so it lasts 3s and
@@ -101,6 +83,7 @@ namespace SkillPack
             if (!BarrierPrefab.GetComponent<NetworkedBodyAttachment>()) BarrierPrefab.AddComponent<NetworkedBodyAttachment>();
             var timer = BarrierPrefab.GetComponent<DestroyOnTimer>() ?? BarrierPrefab.AddComponent<DestroyOnTimer>();
             timer.duration = BarrierDuration;
+            BarrierPrefab.transform.localScale *= BarrierScale;   // 3x as large; the projectile-deleting collider scales with it
         }
 
         // Reuse an existing skill's icon: the first variant whose name contains any hint; if none matches, the variant at fallbackIndex.
@@ -271,7 +254,7 @@ namespace SkillPack
                     maxDistance = XiSkills.BeamRange,
                     radius = 0.4f, smartCollision = true,
                     muzzleName = "MuzzleRight",
-                    hitEffectPrefab = Plugin.Load<GameObject>("RoR2/Base/Mage/OmniImpactVFXLightningMage.prefab"),
+                    hitEffectPrefab = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/OmniExplosionVFXMajorConstruct.prefab"),
                     damageType = DamageType.Generic
                 }.Fire();
             }
@@ -279,15 +262,17 @@ namespace SkillPack
             if (!isAuthority) return;
             if (!inputBank.skill4.down) { outer.SetNextStateToMain(); return; }
 
-            // After the base 4s, holding on spends 10 armor per second (one 5-armor stack every 0.5s).
+            // After the base 4s, holding on spends 10% max health of barrier per second.
             if (fixedAge >= XiSkills.BeamBaseTime)
             {
                 drainTimer -= Time.fixedDeltaTime;
                 if (drainTimer <= 0f)
                 {
-                    drainTimer += XiSkills.ArmorPerStack / XiSkills.BeamArmorPerSecond;
-                    if (characterBody.GetBuffCount(XiSkills.ArmorBuff) <= 0) { outer.SetNextStateToMain(); return; }
-                    if (NetworkServer.active) characterBody.RemoveOldestTimedBuff(XiSkills.ArmorBuff);
+                    drainTimer += 0.5f;
+                    var hc = characterBody.healthComponent;
+                    float cost = hc.fullCombinedHealth * XiSkills.BeamBarrierPerSecond * 0.5f;
+                    if (hc.barrier < cost) { outer.SetNextStateToMain(); return; }   // no barrier left to pay for it
+                    if (NetworkServer.active) hc.SetBarrier(hc.barrier - cost);
                     else new XiDrainMessage(gameObject).Send(R2API.Networking.NetworkDestination.Server);
                 }
             }
@@ -315,7 +300,7 @@ namespace SkillPack
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
     }
 
-    // Client to server: spend one armor stack for the beam extension.
+    // Client to server: spend barrier for the beam extension.
     public class XiDrainMessage : INetMessage
     {
         NetworkInstanceId netId;
@@ -328,7 +313,7 @@ namespace SkillPack
             if (!NetworkServer.active) return;
             var obj = Util.FindNetworkObject(netId);
             var body = obj ? obj.GetComponent<CharacterBody>() : null;
-            if (body) body.RemoveOldestTimedBuff(XiSkills.ArmorBuff);
+            if (body && body.healthComponent) { var hc = body.healthComponent; hc.SetBarrier(Mathf.Max(0f, hc.barrier - hc.fullCombinedHealth * XiSkills.BeamBarrierPerSecond * 0.5f)); }
         }
     }
 
