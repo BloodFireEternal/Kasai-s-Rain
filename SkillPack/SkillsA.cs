@@ -369,7 +369,7 @@ namespace SkillPack
                 typeof(FireHarpoonState), 4f, "RoR2/Base/Loader/FireHook.asset");
             var g = Plugin.Load<GameObject>("RoR2/Base/Loader/LoaderHookGhost.prefab");
             var lr = g ? g.GetComponentInChildren<LineRenderer>(true) : null;
-            Rope = lr ? lr.sharedMaterial : null;
+            Rope = Plugin.Load<Material>("RoR2/Base/Toolbot/matRebarTrail.mat") ?? (lr ? lr.sharedMaterial : null);
 
             SkillOps.Add("harpoonpull", (o, a, b, f1, f2, t) =>
             {
@@ -469,7 +469,12 @@ namespace SkillPack
                     if (tb && tb.teamComponent.teamIndex == characterBody.teamComponent.teamIndex) tb = null;
                     var mgr = gameObject.GetComponent<HarpoonManager>() ?? gameObject.AddComponent<HarpoonManager>();
                     mgr.Add(tb, h.point);
-                    Kit.Fx("RoR2/Base/Loader/LoaderHookRopeEnd.prefab", h.point, 1f);
+                    var tracer = Plugin.Load<GameObject>("RoR2/Base/Toolbot/TracerToolbotRebar.prefab");
+                    var mz = Muz("MuzzleRight", "MuzzleLeft", "HandR");
+                    Vector3 from = mz ? mz.position : ray.origin;
+                    if (tracer)
+                        EffectManager.SpawnEffect(tracer, new EffectData { origin = h.point, start = from }, true);
+                    Kit.Fx("RoR2/Base/Toolbot/ImpactSpear.prefab", h.point, 1f, Util.QuaternionSafeLookRotation(-ray.direction));
                 }
             }
         }
