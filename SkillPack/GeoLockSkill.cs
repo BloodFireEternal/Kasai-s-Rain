@@ -17,8 +17,8 @@ namespace SkillPack
         public static SkillDef Def;
         public static BuffDef Buff;
 
-        public const float Radius = 8f, ZoneBonus = 0.5f;          // charged zone is 50% bigger
-        public const float ChargeTime = 3f, Range = 40f, Cooldown = 8f;
+        public const float Radius = 4f, ZoneBonus = 0.5f;          // charged zone is 50% bigger
+        public const float ChargeTime = 4f, Range = 40f, Cooldown = 8f;
         public const float LockMin = 3f, LockMax = 5f, BossLock = 2f;
         public const float LargeNeeds = 0.5f, BossNeeds = 1f;       // charge fraction required
         public const float Damage = 0.3f;                           // 3/10 damage
@@ -43,8 +43,8 @@ namespace SkillPack
             BuffVisuals.Init();
 
             Def = Plugin.MakeSkill("MageGeoLock", typeof(GeoLockState), "Weapon", Cooldown, "Geo-Lock",
-                "Hold to preview a zone, release to <style=cIsUtility>Geo-Lock</style> enemies inside it for 3s: they cannot move, turn or use movement skills, and take <style=cIsDamage>30% damage</style>. " +
-                "Only small enemies are held by a tap. <style=cIsUtility>Charge for 3s</style> to hold large enemies (half charge), bosses (full charge, 2s only), " +
+                "Hold to preview a zone, release to pop enemies in it up in a short hop and <style=cIsUtility>Geo-Lock</style> them for 3s: they cannot move, turn or use movement skills, and take <style=cIsDamage>30% damage</style>. " +
+                "A tap only catches light enemies. <style=cIsUtility>Charge for 4s</style> to catch heavy (non-boss) enemies too, " +
                 "enlarge the zone up to <style=cIsUtility>50%</style> and extend the lock up to <style=cIsUtility>5s</style>.");
             Def.mustKeyPress = true;
             Def.isCombatSkill = true;
@@ -52,6 +52,25 @@ namespace SkillPack
             Plugin.AddVariant(mage, mage.GetComponent<SkillLocator>().secondary, Def);
 
             R2API.Networking.NetworkingAPI.RegisterMessageType<GeoLockMessage>();
+        }
+
+        static float yankLimit = -1f;
+        public static bool IsHeavy(CharacterBody b)
+        {
+            if (yankLimit < 0f)
+            {
+                yankLimit = 300f;
+                try
+                {
+                    var hook = Plugin.Load<GameObject>("RoR2/Base/Loader/LoaderHook.prefab");
+                    var gc = hook ? hook.GetComponent<RoR2.Projectile.ProjectileGrappleController>() : null;
+                    if (gc) yankLimit = gc.yankMassLimit;
+                }
+                catch { }
+                Plugin.Log.LogInfo("Geo-Lock heavy/light mass limit (Loader's yank limit): " + yankLimit);
+            }
+            float mass = b.characterMotor ? b.characterMotor.mass : (b.rigidbody ? b.rigidbody.mass : 100f);
+            return mass > yankLimit;
         }
 
         public static float ZoneRadius(float charge) => Radius * (1f + ZoneBonus * charge);
@@ -74,15 +93,14 @@ namespace SkillPack
                 if (!body || !hc.alive || !seen.Add(body)) continue;
                 if (body.teamComponent.teamIndex == ownerBody.teamComponent.teamIndex) continue;
 
-                bool boss = body.isBoss || body.isChampion;
-                bool large = !boss && body.hullClassification >= HullClassification.Golem;
-                if (boss && charge < BossNeeds - 0.02f) continue;
-                if (large && charge < LargeNeeds) continue;
+                // Loader logic: bodies over the grapple hook's yank mass limit are heavy. Bosses are never affected.
+                if (body.isBoss || body.isChampion) continue;
+                if (IsHeavy(body) && charge < 0.98f) continue;
 
-                float dur = boss ? BossLock : Mathf.Lerp(LockMin, LockMax, charge);
+                float dur = Mathf.Lerp(LockMin, LockMax, charge);
                 body.AddTimedBuff(Buff, dur);
                 var held = body.GetComponent<GeoLockedBody>() ?? body.gameObject.AddComponent<GeoLockedBody>();
-                held.Lock();
+                held.Lock(new Vector3(Random.Range(-1f, 1f) * 3f, Random.Range(7f, 10f), Random.Range(-1f, 1f) * 3f));   // a short hop in a random direction
                 hc.TakeDamage(new DamageInfo
                 {
                     attacker = owner,
@@ -111,7 +129,13 @@ namespace SkillPack
 
         void Awake() { body = GetComponent<CharacterBody>(); motor = GetComponent<CharacterMotor>(); dir = GetComponent<CharacterDirection>(); rb = GetComponent<Rigidbody>(); }
 
-        public void Lock() { pos = transform.position; locked = true; }
+        float launchTimer;
+        public void Lock(Vector3 launch)
+        {
+            locked = true; launchTimer = 0.35f;
+            if (motor) { motor.Motor.ForceUnground(); motor.velocity = launch; }
+            else if (rb && !rb.isKinematic) rb.velocity = launch;
+        }
 
         void FixedUpdate()
         {
@@ -119,6 +143,7 @@ namespace SkillPack
             if (!body || !body.HasBuff(GeoLockSkill.Buff)) { locked = false; return; }
             if (body.inputBank) body.inputBank.moveVector = Vector3.zero;
             if (dir) dir.moveVector = Vector3.zero;
+            if (launchTimer > 0f) { launchTimer -= Time.fixedDeltaTime; pos = transform.position; return; }   // the hop is free; then they hang in place
             if (motor)
             {
                 motor.velocity = Vector3.zero;
