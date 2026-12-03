@@ -10,6 +10,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
       - run: dotnet build SkillPack/SkillPack.csproj -c Release
+      - name: Dump the game's API (types, fields, method signatures) to api/
+        continue-on-error: true
+        run: |
+          RORDLL=$(find ~/.nuget/packages/riskofrain2.gamelibs -name RoR2.dll | head -1)
+          LIBDIR=$(dirname $(dirname $RORDLL))
+          R2=$(find ~/.nuget/packages -iname 'r2api.*' -maxdepth 1 -type d | head -20)
+          dotnet run --project tools/ApiDump -c Release -- ~/.nuget/packages "$PWD/api/GameAPI.txt"
       - uses: actions/upload-artifact@v4
         with: { name: SkillPack, path: SkillPack/bin/Release/netstandard2.1/KasaisRainSkillPack.dll }
       - name: Publish built mod into dist/
@@ -19,6 +26,6 @@ jobs:
           cp SkillPack/bin/Release/netstandard2.1/KasaisRainSkillPack.dll dist/BepInEx/plugins/KasaisRain/
           (cd dist && zip -qr SkillPack-mod.zip BepInEx)
           git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
-          git add dist/SkillPack-mod.zip
+          git add dist/SkillPack-mod.zip api/GameAPI.txt || true
           git commit -m "Build: SkillPack-mod.zip [skip ci]" || exit 0
           git push
