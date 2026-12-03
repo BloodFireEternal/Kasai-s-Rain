@@ -480,9 +480,9 @@ namespace SkillPack
         public static void Register()
         {
             var harpoon = Kit.Reg("RoR2/Base/Loader/LoaderBody.prefab", "secondary", "LoaderHarpoon", "Grappling Harpoon",
-                "Fire a harpoon that lodges in enemies and surfaces. <style=cIsUtility>Small enemies are dragged to you</style>; heavy enemies, bosses and surfaces " +
+                "Fire a harpoon (range 110m) on a chain that lodges in enemies and surfaces. <style=cIsUtility>If it hits nothing it retracts and refunds the charge</style>. Holds 3 charges. <style=cIsUtility>Small enemies are dragged to you</style>; heavy enemies, bosses and surfaces " +
                 "<style=cIsUtility>weakly drag you</style> instead. <style=cIsDamage>Hold to detach all harpoons</style>, striking each lodged enemy for <style=cIsDamage>200% damage</style> per harpoon.",
-                typeof(FireHarpoonState), 4f, "RoR2/Base/Loader/FireHook.asset");
+                typeof(FireHarpoonState), 8f, "RoR2/Base/Loader/FireHook.asset", "Weapon", true, true, 3);
             Kit.Try("Harpoon icon", () =>
             {
                 var ic = IconKit.Of("RoR2/Base/Toolbot/ToolbotBodyFireSpear.asset", IconKit.ToLoaderBlue);
@@ -508,7 +508,7 @@ namespace SkillPack
 
     public class HarpoonLodge
     {
-        public CharacterBody target; public Vector3 point; public bool pullsTarget; public LineRenderer line;
+        public CharacterBody target; public Vector3 point; public bool pullsTarget; public LineRenderer line; public GameObject head;
     }
 
     public class HarpoonManager : MonoBehaviour
@@ -516,12 +516,106 @@ namespace SkillPack
         public List<HarpoonLodge> lodges = new List<HarpoonLodge>();
         CharacterBody body; float hold; float tick;
 
+        public Transform handT2;
+        public Vector3 HandPos() => handT2 ? handT2.position : body.corePosition + Vector3.up * 0.3f;
         void Awake() { body = GetComponent<CharacterBody>(); }
 
-        public void Add(CharacterBody target, Vector3 point)
+        // ---- flying harpoon heads (local visual + hit detection, authority only)
+        class Head { public GameObject go; public LineRenderer line; public Vector3 dir; public float travelled; public bool returning; }
+        readonly List<Head> heads = new List<Head>();
+        public const float Range = 110f, Speed = 150f;
+
+        public static GameObject BuildHead()
+        {
+            var root = new GameObject("HarpoonHead");
+            var mat = Plugin.Load<Material>("RoR2/Base/Toolbot/matRebar.mat");
+            GameObject Part(PrimitiveType t, Vector3 pos, Vector3 scale, Vector3 rot)
+            {
+                var p = GameObject.CreatePrimitive(t);
+                Object.Destroy(p.GetComponent<Collider>());
+                p.transform.SetParent(root.transform, false);
+                p.transform.localPosition = pos; p.transform.localScale = scale; p.transform.localEulerAngles = rot;
+                var r = p.GetComponent<Renderer>(); if (mat) r.sharedMaterial = mat;
+                return p;
+            }
+            Part(PrimitiveType.Cylinder, new Vector3(0, 0, -0.35f), new Vector3(0.09f, 0.5f, 0.09f), new Vector3(90, 0, 0));   // shaft
+            Part(PrimitiveType.Cube, new Vector3(0, 0, 0.3f), new Vector3(0.2f, 0.2f, 0.3f), new Vector3(0, 0, 45));           // tip
+            Part(PrimitiveType.Cube, new Vector3(0, 0, 0.05f), new Vector3(0.32f, 0.04f, 0.1f), Vector3.zero);                 // barb
+            Part(PrimitiveType.Cube, new Vector3(0, 0, 0.05f), new Vector3(0.04f, 0.32f, 0.1f), Vector3.zero);
+            return root;
+        }
+
+        public void Launch(Vector3 origin, Vector3 dir)
+        {
+            var h = new Head { go = BuildHead(), dir = dir.normalized };
+            h.go.transform.position = origin; h.go.transform.rotation = Quaternion.LookRotation(h.dir);
+            var lg = new GameObject("HarpoonChain"); lg.transform.SetParent(h.go.transform, false);
+            h.line = lg.AddComponent<LineRenderer>();
+            h.line.positionCount = 2; h.line.widthMultiplier = 0.12f; h.line.useWorldSpace = true;
+            if (LoaderKit.Rope) h.line.sharedMaterial = LoaderKit.Rope;
+            heads.Add(h);
+        }
+
+        public bool Flying => heads.Count > 0;
+
+        void Update()
+        {
+            if (heads.Count == 0 || !body) return;
+            for (int i = heads.Count - 1; i >= 0; i--)
+            {
+                var h = heads[i];
+                Vector3 pos = h.go.transform.position, hand = HandPos();
+                float step = Speed * Time.deltaTime;
+                if (!h.returning)
+                {
+                    Vector3 end = pos + h.dir * step;
+                    RaycastHit best = default; bool found = false; float bd = float.MaxValue;
+                    foreach (var hit in Physics.SphereCastAll(pos, 0.35f, h.dir, step, LayerIndex.world.mask | LayerIndex.entityPrecise.mask, QueryTriggerInteraction.Ignore))
+                    {
+                        var hb = hit.collider.GetComponent<HurtBox>();
+                        if (hb)
+                        {
+                            var tb0 = hb.healthComponent ? hb.healthComponent.body : null;
+                            if (!tb0 || tb0 == body || tb0.teamComponent.teamIndex == body.teamComponent.teamIndex) continue;
+                        }
+                        if (hit.distance < bd) { bd = hit.distance; best = hit; found = true; }
+                    }
+                    if (found)
+                    {
+                        var hb = best.collider.GetComponent<HurtBox>();
+                        var tb = hb && hb.healthComponent ? hb.healthComponent.body : null;
+                        Vector3 p = best.point == Vector3.zero ? pos + h.dir * bd : best.point;
+                        h.go.transform.position = p;
+                        Add(tb, p, h.go);
+                        if (h.line) Destroy(h.line.gameObject);
+                        var imp = Plugin.Load<GameObject>("RoR2/Base/Toolbot/ImpactSpear.prefab");
+                        if (imp) EffectManager.SpawnEffect(imp, new EffectData { origin = p, rotation = Util.QuaternionSafeLookRotation(-h.dir), scale = 1f }, false);
+                        heads.RemoveAt(i); continue;
+                    }
+                    h.go.transform.position = end; h.travelled += step;
+                    if (h.travelled >= Range) h.returning = true;
+                }
+                else
+                {
+                    Vector3 to = hand - pos;
+                    if (to.magnitude <= step + 1f)
+                    {
+                        Destroy(h.go); heads.RemoveAt(i);
+                        if (body.skillLocator && body.skillLocator.secondary) body.skillLocator.secondary.AddOneStock();
+                        continue;
+                    }
+                    h.dir = to.normalized;
+                    h.go.transform.position = pos + h.dir * step * 1.2f;
+                    h.go.transform.rotation = Quaternion.LookRotation(-h.dir);
+                }
+                if (h.line) { h.line.SetPosition(0, hand); h.line.SetPosition(1, h.go.transform.position); }
+            }
+        }
+
+        public void Add(CharacterBody target, Vector3 point, GameObject head = null)
         {
             if (lodges.Count >= 6) Remove(lodges[0]);
-            var l = new HarpoonLodge { target = target, point = point, pullsTarget = target && !Kit.IsBoss(target) && GeoLockSkill.IsHeavy(target) == false };
+            var l = new HarpoonLodge { head = head, target = target, point = point, pullsTarget = target && !Kit.IsBoss(target) && GeoLockSkill.IsHeavy(target) == false };
             var go = new GameObject("HarpoonRope");
             l.line = go.AddComponent<LineRenderer>();
             l.line.positionCount = 2; l.line.widthMultiplier = 0.12f; l.line.useWorldSpace = true;
@@ -529,7 +623,7 @@ namespace SkillPack
             lodges.Add(l);
         }
 
-        void Remove(HarpoonLodge l) { if (l.line) Destroy(l.line.gameObject); lodges.Remove(l); }
+        void Remove(HarpoonLodge l) { if (l.head) Destroy(l.head); if (l.line) Destroy(l.line.gameObject); lodges.Remove(l); }
 
         void Detach()
         {
@@ -549,12 +643,13 @@ namespace SkillPack
             if (lodges.Count > 0 && hold > 0.7f) { hold = 0f; Detach(); return; }
             tick += Time.fixedDeltaTime;
             var handT = body.modelLocator && body.modelLocator.modelTransform ? body.modelLocator.modelTransform : transform;
-            Vector3 hand = body.corePosition + Vector3.up * 0.3f;
+            Vector3 hand = HandPos();
             foreach (var l in new List<HarpoonLodge>(lodges))
             {
                 if (l.target && (!l.target.healthComponent || !l.target.healthComponent.alive)) { Remove(l); continue; }
                 Vector3 tp = l.target ? l.target.corePosition : l.point;
                 if (l.line) { l.line.SetPosition(0, hand); l.line.SetPosition(1, tp); }
+                if (l.head) { l.head.transform.position = tp; }
                 Vector3 toLoader = body.corePosition - tp;
                 if (l.pullsTarget)
                 {
@@ -583,23 +678,18 @@ namespace SkillPack
             if (isAuthority)
             {
                 var ray = GetAimRay();
-                if (Physics.Raycast(ray, out var h, 55f, LayerIndex.world.mask | LayerIndex.entityPrecise.mask))
-                {
-                    var hb = h.collider.GetComponent<HurtBox>();
-                    var tb = hb && hb.healthComponent ? hb.healthComponent.body : null;
-                    if (tb && tb.teamComponent.teamIndex == characterBody.teamComponent.teamIndex) tb = null;
-                    var mgr = gameObject.GetComponent<HarpoonManager>() ?? gameObject.AddComponent<HarpoonManager>();
-                    mgr.Add(tb, h.point);
-                    var tracer = Plugin.Load<GameObject>("RoR2/Base/Toolbot/TracerToolbotRebar.prefab");
-                    var mz = Muz("MuzzleRight", "MuzzleLeft", "HandR");
-                    Vector3 from = mz ? mz.position : ray.origin;
-                    if (tracer)
-                        EffectManager.SpawnEffect(tracer, new EffectData { origin = h.point, start = from }, true);
-                    Kit.Fx("RoR2/Base/Toolbot/ImpactSpear.prefab", h.point, 1f, Util.QuaternionSafeLookRotation(-ray.direction));
-                }
+                var mgr = gameObject.GetComponent<HarpoonManager>() ?? gameObject.AddComponent<HarpoonManager>();
+                var mz = Muz("MuzzleRight", "HandR", "MuzzleLeft");
+                mgr.handT2 = mz;
+                Vector3 from = mz ? mz.position : ray.origin;
+                // aim the harpoon at where the crosshair points
+                Vector3 target = ray.origin + ray.direction * HarpoonManager.Range;
+                if (Physics.Raycast(ray, out var h, HarpoonManager.Range, LayerIndex.world.mask | LayerIndex.entityPrecise.mask)) target = h.point;
+                Vector3 dir = (target - from).normalized;
+                mgr.Launch(from, dir);
             }
         }
-        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.35f) outer.SetNextStateToMain(); }
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.3f) outer.SetNextStateToMain(); }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
     }
 
