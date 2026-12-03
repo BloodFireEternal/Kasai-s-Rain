@@ -38,6 +38,7 @@ namespace SkillPack
                     if (Physics.Raycast(p + Vector3.up * 10f, Vector3.down, out var h, 30f, mask, QueryTriggerInteraction.Ignore)) p = h.point;
                     ring.SetPosition(i, p + Vector3.up * 0.2f);
                 }
+                Object.Destroy(ring);   // the ground outline ring is gone: only the sphere and body outlines remain
                 // translucent range sphere
                 var sp = Plugin.Load<GameObject>("RoR2/Base/Common/TeamAreaIndicator, FullSphere.prefab");
                 var sm = Plugin.Load<Material>("RoR2/Base/Nullifier/matNullifierZoneAreaIndicator.mat");

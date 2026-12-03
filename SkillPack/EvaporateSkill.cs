@@ -45,6 +45,7 @@ namespace SkillPack
                 {
                     TracerFx = PrefabAPI.InstantiateClone(trc, "EvaporateBeamTracer", false);
                     XiColor.RecolorObject(TracerFx, Light);
+                    ForcePurple(TracerFx);
                     foreach (var lr in TracerFx.GetComponentsInChildren<LineRenderer>(true))
                     {
                         var gr = new Gradient();
@@ -140,6 +141,20 @@ namespace SkillPack
                 });
 
             }
+        }
+
+        // Particle start colours, trails and lights ignore material recolouring, so set them to the purple directly.
+        public static void ForcePurple(GameObject go)
+        {
+            var c = Light(Color.white); c.a = 1f;
+            foreach (var ps in go.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                var m = ps.main; m.startColor = c;
+                var col = ps.colorOverLifetime; col.enabled = false;
+            }
+            foreach (var tr in go.GetComponentsInChildren<TrailRenderer>(true)) { tr.startColor = c; tr.endColor = new Color(c.r, c.g, c.b, 0f); }
+            foreach (var l in go.GetComponentsInChildren<Light>(true)) l.color = c;
+            foreach (var lr in go.GetComponentsInChildren<LineRenderer>(true)) { lr.startColor = c; lr.endColor = c; }
         }
 
         // Light purple, brighter than the Corrupted Drown's deep purple.
@@ -266,7 +281,7 @@ namespace SkillPack
                     if (!imp || !hc || !hc.alive || !seenH.Add(hc) || hc.body == characterBody || hc.body.teamComponent.teamIndex == characterBody.teamComponent.teamIndex) continue;
                     var go = Object.Instantiate(imp, hc.body.corePosition, Quaternion.identity);
                     go.transform.localScale = Vector3.one * rad;
-                    XiColor.RecolorObject(go, EvaporateSkill.Light);
+                    XiColor.RecolorObject(go, EvaporateSkill.Light); EvaporateSkill.ForcePurple(go);
                     Object.Destroy(go, 2f);
                 }
             }
