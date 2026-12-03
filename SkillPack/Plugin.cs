@@ -10,7 +10,7 @@ namespace SkillPack
 {
     [BepInDependency(R2API.R2API.PluginGUID)]
     [BepInDependency(R2API.RecalculateStatsAPI.PluginGUID)]
-    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.5.4")]
+    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.5.5")]
     public class Plugin : BaseUnityPlugin
     {
         public static Plugin Instance;
@@ -90,6 +90,40 @@ namespace SkillPack
             ContentAddition.AddSkillDef(def);
             ContentAddition.AddEntityState(state, out _);
             return def;
+        }
+
+
+        // Reads a serialized string field from a game EntityStateConfiguration asset (e.g. an animation name), or null.
+        public static string EscString(string escKey, string field)
+        {
+            try
+            {
+                var esc = Load<EntityStateConfiguration>(escKey);
+                if (!esc) return null;
+                object coll = esc.serializedFieldsCollection;
+                var arr = coll.GetType().GetField("serializedFields").GetValue(coll) as System.Array;
+                foreach (var el in arr)
+                {
+                    var t = el.GetType();
+                    if ((string)t.GetField("fieldName").GetValue(el) != field) continue;
+                    object val = t.GetField("fieldValue").GetValue(el);
+                    return val.GetType().GetField("stringValue").GetValue(val) as string;
+                }
+            }
+            catch (System.Exception e) { Log.LogWarning("EscString " + escKey + "/" + field + ": " + e.Message); }
+            return null;
+        }
+
+        // A static field of a game state type (already filled in by the game), or null.
+        public static T StaticOf<T>(string typeName, string field) where T : class
+        {
+            try
+            {
+                var t = typeof(EntityStates.BaseState).Assembly.GetType(typeName);
+                var f = t != null ? t.GetField(field, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic) : null;
+                return f != null ? f.GetValue(null) as T : null;
+            }
+            catch { return null; }
         }
 
         public static void AddVariant(GameObject body, GenericSkill slot, SkillDef def)

@@ -152,11 +152,17 @@ namespace SkillPack
         float fireTime, startWidth, endWidth;
         Vector3 beamStart, beamEnd;
 
-        bool Play(string state, string rate, float duration)
+        bool Play(string cfgKey, string fallbackState, float duration)
         {
             var a = GetModelAnimator();
             if (!a) return false;
-            foreach (var layer in new[] { "Gesture, Override", "Gesture, Additive" })
+            string state = Plugin.EscString(cfgKey, "animationStateName") ?? fallbackState;
+            string rate = Plugin.EscString(cfgKey, "animationPlaybackRateParam") ?? (state + ".playbackRate");
+            string cfgLayer = Plugin.EscString(cfgKey, "animationLayerName");
+            var layers = new List<string>();
+            if (!string.IsNullOrEmpty(cfgLayer)) layers.Add(cfgLayer);
+            layers.Add("Gesture, Override"); layers.Add("Gesture, Additive");
+            foreach (var layer in layers)
             {
                 int li = a.GetLayerIndex(layer);
                 if (li < 0 || !a.HasState(li, Animator.StringToHash(state))) continue;
@@ -170,8 +176,8 @@ namespace SkillPack
 
         Transform Muzzle()
         {
-            foreach (var n in new[] { "MuzzleHandBeam", "MuzzleRight", "Muzzle" })
-            { var t = FindModelChild(n); if (t) return t; }
+            foreach (var n in new[] { Plugin.EscString("RoR2/DLC1/VoidSurvivor/EntityStates.VoidSurvivor.Weapon.FireHandBeam.asset", "muzzle"), "MuzzleHandBeam", "MuzzleRight", "Muzzle" })
+            { if (string.IsNullOrEmpty(n)) continue; var t = FindModelChild(n); if (t) return t; }
             return null;
         }
 
@@ -179,7 +185,7 @@ namespace SkillPack
         {
             base.OnEnter();
             vsc = GetComponent<VoidSurvivorController>();
-            Play("ChargeHandBeam", "ChargeHandBeam.playbackRate", EvaporateSkill.ChargeTime);
+            if (!Play("RoR2/DLC1/VoidSurvivor/EntityStates.VoidSurvivor.Weapon.ChargeHandBeam.asset", "ChargeHandBeam", EvaporateSkill.ChargeTime)) Plugin.Log.LogWarning("Evaporate: no charge animation found");
             // Charge effect on the muzzle (only the owner sees it).
             try
             {
@@ -215,7 +221,7 @@ namespace SkillPack
             else new EvaporateMessage(gameObject, ray.origin, ray.direction, charge, corrupted).Send(R2API.Networking.NetworkDestination.Server);
 
             if (chargeFx) Object.Destroy(chargeFx);
-            Play("FireHandBeam", "FireHandBeam.playbackRate", EvaporateSkill.Recovery);
+            if (!Play("RoR2/DLC1/VoidSurvivor/EntityStates.VoidSurvivor.Weapon.FireHandBeam.asset", "FireHandBeam", EvaporateSkill.Recovery)) Plugin.Log.LogWarning("Evaporate: no fire animation found");
             var mf = Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamMuzzleflash.prefab");
             if (mf) EffectManager.SimpleMuzzleFlash(mf, gameObject, "MuzzleHandBeam", false);
 

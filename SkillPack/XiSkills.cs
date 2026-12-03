@@ -358,6 +358,9 @@ namespace SkillPack
             // Hands-up pose if her animator has it, otherwise the same cast pose as her bolt.
             if (!Play("HoldGauntletsUp", "FireGauntlet.playbackRate", 0.6f, "Gesture, Additive", "Gesture, Override"))
                 Play("FireGauntletLeft", "FireGauntlet.playbackRate", 0.6f, "Gesture, Additive", "Gesture, Override");
+            // Same cast pose as the Ice Wall.
+            if (!Play("FireWall", "FireWall.playbackRate", 0.5f, "Gesture, Additive", "Gesture, Override"))
+                Play("PrepWall", "PrepWall.playbackRate", 0.5f, "Gesture, Additive", "Gesture, Override");
             if (NetworkServer.active) characterBody.AddTimedBuff(XiSkills.BarrierBuff, XiSkills.BarrierDuration);
             else if (isAuthority) new XiBarrierMessage(gameObject).Send(R2API.Networking.NetworkDestination.Server);
             outer.SetNextStateToMain();

@@ -95,6 +95,10 @@ namespace SkillPack
                 });
                 locked++;
             }
+            // Slam like a Beetle Guard's ground slam.
+            var slam = Plugin.StaticOf<GameObject>("EntityStates.BeetleGuardMonster.GroundSlam", "slamEffectPrefab")
+                       ?? Plugin.Load<GameObject>("RoR2/Base/BeetleGuard/BeetleGuardGroundSlam.prefab");
+            if (slam) EffectManager.SpawnEffect(slam, new EffectData { origin = point, scale = radius / 5f }, true);
             Plugin.Log.LogInfo("Geo-Lock cast: charge=" + charge.ToString("0.00") + " radius=" + radius.ToString("0.0") + " locked=" + locked);
         }
     }
@@ -170,7 +174,23 @@ namespace SkillPack
                 ring.startColor = ring.endColor = Color.white;
             }
             UpdatePreview();
-            if (isAuthority) PlayAnimation("Gesture, Override", "PrepFlamethrower", "Flamethrower.playbackRate", 0.5f);
+            Play("PrepWall", "PrepWall.playbackRate", 0.6f);   // the Ice Wall's pose
+        }
+
+        bool Play(string state, string rate, float duration)
+        {
+            var a = GetModelAnimator();
+            if (!a) return false;
+            foreach (var layer in new[] { "Gesture, Additive", "Gesture, Override" })
+            {
+                int li = a.GetLayerIndex(layer);
+                if (li < 0 || !a.HasState(li, Animator.StringToHash(state))) continue;
+                bool hasRate = false;
+                foreach (var pr in a.parameters) if (pr.name == rate) hasRate = true;
+                if (hasRate) PlayAnimation(layer, state, rate, duration); else PlayAnimation(layer, state);
+                return true;
+            }
+            return false;
         }
 
         void UpdatePreview()
@@ -203,6 +223,7 @@ namespace SkillPack
             {
                 if (NetworkServer.active) GeoLockSkill.Apply(gameObject, point, charge);
                 else new GeoLockMessage(gameObject, point, charge).Send(R2API.Networking.NetworkDestination.Server);
+                Play("FireWall", "FireWall.playbackRate", 0.4f);   // the Ice Wall's cast
                 outer.SetNextStateToMain();
             }
         }
@@ -210,7 +231,6 @@ namespace SkillPack
         public override void OnExit()
         {
             if (indicator) Object.Destroy(indicator);
-            PlayCrossfade("Gesture, Override", "BufferEmpty", 0.2f);
             base.OnExit();
         }
 

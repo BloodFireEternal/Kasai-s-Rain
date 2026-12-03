@@ -52,8 +52,12 @@ namespace SkillPack
                 var body = GetComponent<CharacterBody>();
                 var mt = body && body.modelLocator ? body.modelLocator.modelTransform : null;
                 var model = mt ? mt.GetComponent<CharacterModel>() : null;
-                var mat = Plugin.Load<Material>("RoR2/Base/BarrierOnKill/matBarrier.mat");
-                if (!model || !mat) return;
+                var src = Plugin.Load<Material>("RoR2/Base/Common/matEnergyShield.mat") ?? Plugin.Load<Material>("RoR2/Base/BarrierOnKill/matBarrier.mat");
+                if (!model || !src) return;
+                var mat = new Material(src);
+                var yellow = new Color(1f, 0.85f, 0.1f, 1f);
+                foreach (var pr in new[] { "_TintColor", "_Color", "_EmColor", "_RimColor" })
+                    if (mat.HasProperty(pr)) mat.SetColor(pr, yellow);
                 overlay = gameObject.AddComponent<TemporaryOverlay>();
                 overlay.duration = 60f;
                 overlay.animateShaderAlpha = true;
@@ -73,17 +77,34 @@ namespace SkillPack
         GameObject sphere;
         void Start()
         {
-            sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            Destroy(sphere.GetComponent<Collider>());
+            var body = GetComponent<CharacterBody>();
+            var src = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiBubbleShield.prefab");
+            if (src)
+            {
+                // Only the bubble's look is borrowed (its renderers); everything else on it is stripped.
+                sphere = Instantiate(src);
+                foreach (var c in sphere.GetComponentsInChildren<Component>(true))
+                    if (!(c is Transform) && !(c is Renderer) && !(c is MeshFilter) && !(c is ParticleSystem)) { try { Destroy(c); } catch { } }
+                XiColor.RecolorObject(sphere, XiOrange);
+            }
+            else
+            {
+                sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                Destroy(sphere.GetComponent<Collider>());
+                var m = BuffVisuals.XiBarrierMaterial();
+                if (m) sphere.GetComponent<MeshRenderer>().sharedMaterial = m;
+            }
             sphere.name = "XiBarrierVisual";
             sphere.transform.SetParent(transform, false);
-            var body = GetComponent<CharacterBody>();
             sphere.transform.position = body ? body.corePosition : transform.position;
-            sphere.transform.localScale = Vector3.one * (XiSkills.BarrierRadius * 2f);
-            var mr = sphere.GetComponent<MeshRenderer>();
-            var m = BuffVisuals.XiBarrierMaterial();
-            if (m) mr.sharedMaterial = m;
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            sphere.transform.localRotation = Quaternion.identity;
+            // The Engineer's bubble is ~7m in radius at scale 1; scale it up to our radius.
+            sphere.transform.localScale = Vector3.one * (XiSkills.BarrierRadius / 7f);
+        }
+
+        public static Color XiOrange(Color c)
+        {
+            return new Color(1f, 0.5f, 0.02f, c.a);
         }
 
         void FixedUpdate()
@@ -97,6 +118,8 @@ namespace SkillPack
                 if (!pc) continue;
                 var ptf = pc.GetComponent<TeamFilter>();
                 if (ptf && ptf.teamIndex == body.teamComponent.teamIndex) continue;   // allied projectiles pass
+                var fx = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/OmniExplosionVFXMinorConstruct.prefab");   // the Xi Bolt's own impact
+                if (fx) EffectManager.SpawnEffect(fx, new EffectData { origin = pc.transform.position, scale = 0.8f }, true);
                 Destroy(pc.gameObject);
             }
         }
