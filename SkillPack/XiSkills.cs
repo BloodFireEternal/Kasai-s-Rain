@@ -180,7 +180,7 @@ namespace SkillPack
         Vector3 beamEnd;
         bool loopStarted, beamOn;
         Material lineMat;
-        const float EntryTime = 0.4f, BeamWidth = 0.16f;
+        const float EntryTime = 0.4f, BeamWidth = 0.32f;
 
         public override void OnEnter()
         {
