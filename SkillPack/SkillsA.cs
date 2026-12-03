@@ -129,7 +129,7 @@ namespace SkillPack
     // ---------------------------------------------------------------- Huntress
     public static class HuntressKit
     {
-        public static GameObject Missile, Photon;
+        public static GameObject Missile, Photon, VelocityArrow;
 
         public static void Register()
         {
@@ -138,7 +138,7 @@ namespace SkillPack
                 "Fire a very heavy missile that crashes into the ground, <style=cIsDamage>bouncing up to 3 times</style>. Each impact explodes for <style=cIsDamage>400% damage</style>.",
                 typeof(FireMissileState), 14f, "RoR2/Base/Huntress/HuntressBodyArrowRain.asset");
             var velDef = Kit.Reg(body, "utility", "HuntressVelocity", "Velocity",
-                "<style=cIsUtility>Become the arrow</style> and fly to where you aim, instantly. Cannot be hit while travelling.",
+                "Shoot a fast arrow. When it hits an enemy or a surface, you <style=cIsUtility>teleport to where it landed</style>.",
                 typeof(VelocityState), 10f, "RoR2/Base/Huntress/HuntressBodyBlink.asset", "Body", false);
             Kit.Reg(body, "primary", "HuntressPhotonStar", "Photon Star",
                 "Fire a fast phase projectile that pierces for <style=cIsDamage>200% damage</style>. Fires slowly.",
@@ -176,6 +176,15 @@ namespace SkillPack
                 ContentAddition.AddProjectile(Missile);
             }
 
+            var syr = Plugin.Load<GameObject>("RoR2/Base/Treebot/SyringeProjectile.prefab");
+            if (syr)
+            {
+                VelocityArrow = PrefabAPI.InstantiateClone(syr, "VelocityArrow", true);
+                var vs = VelocityArrow.GetComponent<ProjectileSimple>();
+                if (vs) { vs.lifetime = 2.5f; vs.desiredForwardSpeed = 130f; }
+                VelocityArrow.AddComponent<VelocityTeleport>();
+                ContentAddition.AddProjectile(VelocityArrow);
+            }
             var fmj = Plugin.Load<GameObject>("RoR2/Base/Commando/FMJRamping.prefab");
             if (fmj)
             {
@@ -254,42 +263,42 @@ namespace SkillPack
 
     public class VelocityState : KState
     {
-        const float Speed = 110f;
-        Vector3 dir; float dist; CharacterModel model; bool hid;
         public override void OnEnter()
         {
             base.OnEnter();
-            var ray = GetAimRay();
-            dir = ray.direction;
-            float d = 80f;
-            if (Physics.Raycast(ray, out var h, d, LayerIndex.world.mask | LayerIndex.entityPrecise.mask)) d = h.distance - 1f;
-            dist = Mathf.Max(3f, d);
-            var mt = GetModelTransform();
-            model = mt ? mt.GetComponent<CharacterModel>() : null;
-            if (model) { model.invisibilityCount++; hid = true; }
-            if (isAuthority) Op("invuln", Vector3.zero, Vector3.zero, dist / Speed + 0.5f);
-            Kit.Fx("RoR2/Base/Huntress/HuntressBlinkEffect.prefab", characterBody.corePosition, 1f, Util.QuaternionSafeLookRotation(dir));
-            if (characterMotor) characterMotor.Motor.ForceUnground();
-        }
-        public override void FixedUpdate()
-        {
-            base.FixedUpdate();
-            if (!isAuthority) return;
-            if (characterMotor) characterMotor.velocity = dir * Speed;
-            if (characterDirection) characterDirection.forward = dir;
-            if (fixedAge >= dist / Speed)
+            StartAimMode(0.6f, false);
+            TryPlay(new[] { "Gesture, Override" }, new[] { "FireArrow", "FireSeekingArrow" }, 0.5f);
+            if (isAuthority && HuntressKit.VelocityArrow)
             {
-                if (characterMotor) characterMotor.velocity = dir * 12f;
-                Kit.Fx("RoR2/Base/Huntress/OmniImpactVFXHuntress.prefab", characterBody.corePosition, 2f);
-                outer.SetNextStateToMain();
+                var ray = GetAimRay();
+                ProjectileManager.instance.FireProjectile(HuntressKit.VelocityArrow, ray.origin, Util.QuaternionSafeLookRotation(ray.direction), gameObject,
+                    damageStat * 1f, 0f, false, DamageColorIndex.Default, null, 130f);
             }
         }
-        public override void OnExit()
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.4f) outer.SetNextStateToMain(); }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+
+    // Teleports the shooter to where the arrow lands (not if it simply times out).
+    public class VelocityTeleport : MonoBehaviour
+    {
+        bool quitting;
+        void OnApplicationQuit() { quitting = true; }
+        void OnDestroy()
         {
-            if (hid && model) model.invisibilityCount--;
-            base.OnExit();
+            if (quitting || !NetworkServer.active) return;
+            var pc = GetComponent<ProjectileController>();
+            var simple = GetComponent<ProjectileSimple>();
+            if (!pc || !pc.owner) return;
+            if (simple && simple.stopwatch >= simple.lifetime - 0.1f) return;
+            var body = pc.owner.GetComponent<CharacterBody>();
+            if (!body || !body.healthComponent || !body.healthComponent.alive) return;
+            Vector3 dir = transform.forward;
+            Vector3 dest = transform.position - dir * 1.2f + Vector3.up * 0.3f;
+            Kit.Fx("RoR2/Base/Huntress/HuntressBlinkEffect.prefab", body.corePosition, 1f);
+            TeleportHelper.TeleportGameObject(pc.owner, dest);
+            Kit.Fx("RoR2/Base/Huntress/HuntressBlinkEffect.prefab", dest, 1f);
         }
-        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Frozen;
     }
 
     // ---------------------------------------------------------------- Mercenary
