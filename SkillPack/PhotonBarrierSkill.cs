@@ -7,11 +7,40 @@ using UnityEngine;
 
 namespace SkillPack
 {
-    // Engineer utility alt "Photon Barrier": a floating device projects a flat rectangular version of the bubble shield,
+    // Engineer utility alt "Photon Barrier": a floating device projects a curved, partial-sphere piece of the bubble shield,
     // blocking enemy projectiles for 10s, then the shield shrinks away and the device pops.
     public static class PhotonBarrierKit
     {
         public const float Width = 16f, Height = 9f, Thick = 0.3f, Lifetime = 10f, Shrink = 1.5f;
+        public const float Rs = 8f, YawHalf = 62f, PitchHalf = 28f;   // a curved, partial sphere: part of a bubble, not a flat plate
+
+        // The patch of a sphere (radius 1, +z forward) the barrier is made of, double-sided.
+        public static Mesh CapMesh()
+        {
+            const int ys = 28, ps = 14;
+            var verts = new Vector3[(ys + 1) * (ps + 1)];
+            var tris = new System.Collections.Generic.List<int>();
+            for (int i = 0; i <= ys; i++)
+                for (int j = 0; j <= ps; j++)
+                {
+                    float yaw = Mathf.Lerp(-YawHalf, YawHalf, i / (float)ys) * Mathf.Deg2Rad;
+                    float pit = Mathf.Lerp(-PitchHalf, PitchHalf, j / (float)ps) * Mathf.Deg2Rad;
+                    verts[i * (ps + 1) + j] = new Vector3(Mathf.Sin(yaw) * Mathf.Cos(pit), Mathf.Sin(pit), Mathf.Cos(yaw) * Mathf.Cos(pit));
+                }
+            for (int i = 0; i < ys; i++)
+                for (int j = 0; j < ps; j++)
+                {
+                    int a = i * (ps + 1) + j, b = a + 1, c = a + ps + 1, d = c + 1;
+                    tris.AddRange(new[] { a, c, b, b, c, d });      // outside
+                    tris.AddRange(new[] { a, b, c, b, d, c });      // inside
+                }
+            var m = new Mesh { name = "PhotonCap" };
+            m.vertices = verts; m.triangles = tris.ToArray();
+            var uv = new Vector2[verts.Length];
+            for (int i = 0; i <= ys; i++) for (int j = 0; j <= ps; j++) uv[i * (ps + 1) + j] = new Vector2(i / (float)ys, j / (float)ps);
+            m.uv = uv; m.RecalculateNormals(); m.RecalculateBounds();
+            return m;
+        }
 
         public static GameObject Emitter;
 
@@ -39,8 +68,8 @@ namespace SkillPack
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("Photon emitter: " + e.Message); Emitter = null; }
             Kit.Reg("RoR2/Base/Engi/EngiBody.prefab", "utility", "EngiPhotonBarrier", "Photon Barrier",
-                "Deploy a floating device that projects a <style=cIsUtility>flat rectangular barrier</style> in the air, " +
-                "<style=cIsUtility>blocking enemy projectiles</style> for 10s. The shield then shrinks and the device pops. Holds 3 charges.",
+                "Deploy a floating device that projects a <style=cIsUtility>curved, partial-sphere barrier</style> out in front of it, " +
+                "<style=cIsUtility>blocking enemy projectiles</style> for 10s. The device stays until the shield shrinks away, then it pops. Holds 3 charges.",
                 typeof(PhotonBarrierState), 8f, "RoR2/Base/Engi/EngiBodyPlaceBubbleShield.asset", "Weapon", false, true, 3);
             SkillOps.Add("photonbarrier", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Run(o, a, b)));
         }
@@ -104,13 +133,16 @@ namespace SkillPack
                 rect = new GameObject("PhotonRect");
                 rect.transform.SetParent(root.transform, false);
                 rect.transform.localPosition = new Vector3(0f, Height * 0.5f, 0f);
-                var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                var mesh = cube.GetComponent<MeshFilter>().sharedMesh; Object.Destroy(cube);
-                rect.AddComponent<MeshFilter>().sharedMesh = mesh;
+                rect.AddComponent<MeshFilter>().sharedMesh = CapMesh();
                 var rend = rect.AddComponent<MeshRenderer>();
                 rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                if (mats != null && mats.Length > 0) rend.sharedMaterials = mats;
-                rect.transform.localScale = new Vector3(Width, Height, Thick);
+                if (mats != null && mats.Length > 0)
+                {
+                    var cp = new Material[mats.Length];
+                    for (int i = 0; i < cp.Length; i++) { cp[i] = mats[i] ? new Material(mats[i]) : null; if (cp[i] && cp[i].HasProperty("_Cull")) cp[i].SetFloat("_Cull", 0f); }
+                    rend.sharedMaterials = cp;
+                }
+                rect.transform.localScale = Vector3.one * Rs;
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("Photon barrier visual: " + e.Message); }
 
@@ -121,14 +153,20 @@ namespace SkillPack
             {
                 // shrink away over the last stretch
                 float k = t > Lifetime - Shrink ? Mathf.Clamp01((Lifetime - t) / Shrink) : 1f;
-                if (rect) rect.transform.localScale = new Vector3(Width * k, Height * k, Thick);
+                if (rect) rect.transform.localScale = Vector3.one * (Rs * k);
                 if (k > 0.05f)
-                    foreach (var c in Physics.OverlapBox(center, new Vector3(Width * 0.5f * k, Height * 0.5f * k, 0.6f), rot, mask, QueryTriggerInteraction.Collide))
+                    foreach (var c in Physics.OverlapSphere(center, Rs * k + 1.5f, mask, QueryTriggerInteraction.Collide))
                     {
                         var pc = c.GetComponentInParent<RoR2.Projectile.ProjectileController>();
                         if (!pc) continue;
                         var tf = pc.GetComponent<TeamFilter>();
                         if (tf && tf.teamIndex == body.teamComponent.teamIndex) continue;
+                        // only inside the curved patch's wedge (so a fast shot can't skip through the thin shell)
+                        Vector3 lp = Quaternion.Inverse(rot) * (pc.transform.position - center);
+                        float mag = lp.magnitude;
+                        if (mag < 0.01f || mag > Rs * k + 1.5f) continue;
+                        float yaw = Mathf.Atan2(lp.x, lp.z) * Mathf.Rad2Deg, pit = Mathf.Asin(Mathf.Clamp(lp.y / mag, -1f, 1f)) * Mathf.Rad2Deg;
+                        if (Mathf.Abs(yaw) > YawHalf || Mathf.Abs(pit) > PitchHalf) continue;
                         if (fx) EffectManager.SpawnEffect(fx, new EffectData { origin = pc.transform.position, scale = 0.8f }, true);
                         Object.Destroy(pc.gameObject);
                     }
@@ -155,6 +193,11 @@ namespace SkillPack
             var rb = GetComponent<Rigidbody>(); if (rb) { rb.velocity = Vector3.zero; rb.isKinematic = true; }
             var pc = GetComponent<RoR2.Projectile.ProjectileController>();
             var simple = GetComponent<RoR2.Projectile.ProjectileSimple>(); if (simple) simple.enabled = false;
+            // the device must hang there until the shield is gone: nothing else may remove it
+            foreach (var d in GetComponents<DestroyOnTimer>()) d.enabled = false;
+            foreach (var d in GetComponents<ProjectileImpactExplosion>()) d.enabled = false;
+            foreach (var d in GetComponents<ProjectileStickOnImpact>()) d.enabled = false;
+            foreach (var d in GetComponents<Collider>()) d.enabled = false;
             Plugin.Instance.StartCoroutine(PhotonBarrierKit.Run(pc ? pc.owner : null, transform.position - Vector3.up * 0.3f, fwd, gameObject));
         }
     }
