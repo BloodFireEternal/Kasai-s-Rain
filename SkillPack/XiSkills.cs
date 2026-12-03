@@ -25,7 +25,28 @@ namespace SkillPack
         public const float BeamBarrierPerSecond = 0.10f;             // extending the beam spends barrier worth 10% of max health per second
 
         public const float BoltDamage = 2.2f, BoltInterval = 0.35f, BoltSpeed = 120f;
-        public const float BeamTickDamage = 0.375f, BeamTick = 0.1f, BeamBaseTime = 4f, BeamRange = 45f, BeamCooldown = 10f;
+        public const float BeamTick = 0.05f, ChainRange = 14f, ChainMax = 5, BeamBaseTime = 4f, BeamRange = 45f, BeamCooldown = 10f;
+
+        // Half the Artificer's Flamethrower damage per second, read from the game's own configuration.
+        public static float BeamDps
+        {
+            get
+            {
+                if (dps < 0f)
+                {
+                    const string k = "RoR2/Base/Mage/EntityStates.Mage.Weapon.Flamethrower.asset";
+                    float total = 12f, dur = 2f;
+                    float.TryParse(Plugin.EscString(k, "totalDamageCoefficient"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out total);
+                    float.TryParse(Plugin.EscString(k, "baseFlamethrowerDuration"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out dur);
+                    if (total <= 0f) total = 12f;
+                    if (dur <= 0f) dur = 2f;
+                    dps = 0.5f * total / dur;
+                    Plugin.Log.LogInfo("Xi Beam damage per second = " + dps + "x (half of the Flamethrower's " + total + " over " + dur + "s)");
+                }
+                return dps;
+            }
+        }
+        static float dps = -1f;
 
         public static void Register()
         {
@@ -41,7 +62,7 @@ namespace SkillPack
             Plugin.AddVariant(mage, loc.primary, Bolt);
 
             Beam = Plugin.MakeSkill("MageXiBeam", typeof(XiBeamState), "Weapon", BeamCooldown, "Xi Beam",
-                "Hold to channel a beam for 4s, hitting for <style=cIsDamage>37.5% damage</style> every 0.1s. Keep holding to continue, spending <style=cIsUtility>10% max health of barrier per second</style>.");
+                "Hold to channel a beam for 4s, dealing <style=cIsDamage>half the Flamethrower's damage per second</style>, and <style=cIsUtility>arcing to up to 4 more enemies</style> near the one it hits. Keep holding to continue, spending <style=cIsUtility>10% max health of barrier per second</style>.");
             Beam.isCombatSkill = true;
             Beam.beginSkillCooldownOnSkillEnd = true;   // the cooldown starts when the channel ends
             Beam.icon = Plugin.IconOf("RoR2/Base/Mage/MageBodyFlyUp.asset");   // her Ion Surge icon (recolored to Xi later)
@@ -57,6 +78,7 @@ namespace SkillPack
             BuildArmorBuff();
             XiColor.Apply();   // recolor icons and the shield to the Xi Construct's colors once the game has loaded
             R2API.Networking.NetworkingAPI.RegisterMessageType<XiDrainMessage>();
+            R2API.Networking.NetworkingAPI.RegisterMessageType<XiChainMessage>();
             BarrierRegistered = true;
         }
 
@@ -239,40 +261,22 @@ namespace SkillPack
             Ray aim = GetAimRay();
             var muzzleT = FindModelChild("MuzzleRight");
             Vector3 start = muzzleT ? muzzleT.position : aim.origin;
-            Vector3 end = aim.origin + aim.direction * XiSkills.BeamRange;
-            int mask = LayerIndex.world.mask | LayerIndex.entityPrecise.mask;
-            if (Physics.Raycast(aim.origin, aim.direction, out var hit, XiSkills.BeamRange, mask, QueryTriggerInteraction.Ignore)) end = hit.point;
+            var targets = new System.Collections.Generic.List<HealthComponent>();
+            var points = new System.Collections.Generic.List<Vector3>();
+            XiChain.Compute(aim.origin, aim.direction, characterBody.teamComponent.teamIndex, characterBody, targets, points);
+            Vector3 end = points.Count > 0 ? points[0] : aim.origin + aim.direction * XiSkills.BeamRange;
             if (line) { line.enabled = true; line.SetPosition(0, start); line.SetPosition(1, end); }
             beamEnd = end;
+            DrawChain(points);
 
             tickTimer -= Time.fixedDeltaTime;
             if (tickTimer <= 0f && isAuthority)
             {
                 tickTimer += XiSkills.BeamTick / attackSpeedStat;
-                new BulletAttack
-                {
-                    owner = gameObject, weapon = gameObject,
-                    origin = aim.origin, aimVector = aim.direction,
-                    minSpread = 0f, maxSpread = 0f,
-                    damage = damageStat * XiSkills.BeamTickDamage,
-                    force = 0f, procCoefficient = 0.3f,
-                    isCrit = RollCrit(),
-                    maxDistance = XiSkills.BeamRange,
-                    radius = 0.4f, smartCollision = true,
-                    muzzleName = "MuzzleRight",
-                    damageType = DamageType.Generic
-                }.Fire();
-                // Impact blasts are occasional, small and scattered around the hit point rather than one per tick.
-                if (Random.value < 0.2f)
-                {
-                    var fx = Plugin.Load<GameObject>("RoR2/DLC1/MajorAndMinorConstruct/OmniExplosionVFXMajorConstruct.prefab");
-                    if (fx)
-                        EffectManager.SpawnEffect(fx, new EffectData
-                        {
-                            origin = end + Random.insideUnitSphere * 0.8f,
-                            scale = Random.Range(0.25f, 0.6f)
-                        }, true);
-                }
+                bool crit = RollCrit();
+                float dmg = damageStat * XiSkills.BeamDps * XiSkills.BeamTick;
+                if (NetworkServer.active) XiChain.Apply(gameObject, aim.origin, aim.direction, dmg, crit);
+                else new XiChainMessage(gameObject, aim.origin, aim.direction, dmg, crit).Send(R2API.Networking.NetworkDestination.Server);
             }
 
             if (!isAuthority) return;
@@ -294,6 +298,30 @@ namespace SkillPack
             }
         }
 
+        readonly System.Collections.Generic.List<LineRenderer> chainLines = new System.Collections.Generic.List<LineRenderer>();
+
+        // Arcs from each hit enemy to the next (points[0] is the first hit, the rest are the chained enemies).
+        void DrawChain(System.Collections.Generic.List<Vector3> points)
+        {
+            int links = Mathf.Max(0, points.Count - 1);
+            while (chainLines.Count < links)
+            {
+                var go = new GameObject("XiBeamChain");
+                var lr = go.AddComponent<LineRenderer>();
+                lr.positionCount = 2; lr.useWorldSpace = true; lr.widthMultiplier = BeamWidth * 0.6f; lr.numCapVertices = 4;
+                lr.textureMode = LineTextureMode.Stretch;
+                if (lineMat) lr.sharedMaterial = lineMat;
+                lr.startColor = lr.endColor = new Color(1f, 0.85f, 0.15f, 1f);
+                chainLines.Add(lr);
+            }
+            for (int i = 0; i < chainLines.Count; i++)
+            {
+                bool on = i < links;
+                chainLines[i].enabled = on;
+                if (on) { chainLines[i].SetPosition(0, points[i]); chainLines[i].SetPosition(1, points[i + 1]); }
+            }
+        }
+
         // Animate the beam every frame: a flowing texture and a throbbing width.
         public override void Update()
         {
@@ -310,6 +338,7 @@ namespace SkillPack
                 PlayCrossfade("Gesture, Override", "BufferEmpty", 0.2f);
             if (chargeGlow) Object.Destroy(chargeGlow);
             if (beamObject) Object.Destroy(beamObject);
+            foreach (var lr in chainLines) if (lr) Object.Destroy(lr.gameObject);
             base.OnExit();
         }
 
@@ -367,5 +396,77 @@ namespace SkillPack
         }
 
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Any;
+    }
+}
+
+namespace SkillPack
+{
+    // The Xi Beam's targeting: the first enemy in line is hit, then the beam jumps from enemy to enemy (up to 5 in all).
+    public static class XiChain
+    {
+        public static void Compute(Vector3 origin, Vector3 dir, TeamIndex team, CharacterBody owner,
+                                   System.Collections.Generic.List<HealthComponent> targets, System.Collections.Generic.List<Vector3> points)
+        {
+            Vector3 end = origin + dir * XiSkills.BeamRange;
+            HealthComponent first = null;
+            if (Physics.SphereCast(origin, 0.4f, dir, out var hit, XiSkills.BeamRange, LayerIndex.world.mask | LayerIndex.entityPrecise.mask, QueryTriggerInteraction.Ignore))
+            {
+                end = hit.point;
+                var hb = hit.collider.GetComponent<HurtBox>();
+                var hc = hb ? hb.healthComponent : null;
+                if (hc && hc.alive && hc.body != owner && hc.body.teamComponent.teamIndex != team) first = hc;
+            }
+            points.Add(end);
+            if (!first) return;
+            targets.Add(first);
+            var last = first;
+            for (int n = 1; n < XiSkills.ChainMax; n++)
+            {
+                HealthComponent best = null; float bestD = XiSkills.ChainRange * XiSkills.ChainRange;
+                foreach (var c in Physics.OverlapSphere(last.body.corePosition, XiSkills.ChainRange, LayerIndex.entityPrecise.mask, QueryTriggerInteraction.Collide))
+                {
+                    var hb = c.GetComponent<HurtBox>();
+                    var hc = hb ? hb.healthComponent : null;
+                    if (!hc || !hc.alive || targets.Contains(hc) || hc.body == owner || hc.body.teamComponent.teamIndex == team) continue;
+                    float d = (hc.body.corePosition - last.body.corePosition).sqrMagnitude;
+                    if (d < bestD) { bestD = d; best = hc; }
+                }
+                if (!best) break;
+                targets.Add(best);
+                points.Add(best.body.corePosition);
+                last = best;
+            }
+        }
+
+        public static void Apply(GameObject ownerObj, Vector3 origin, Vector3 dir, float damage, bool crit)
+        {
+            if (!NetworkServer.active || !ownerObj) return;
+            var body = ownerObj.GetComponent<CharacterBody>();
+            if (!body) return;
+            var targets = new System.Collections.Generic.List<HealthComponent>();
+            var points = new System.Collections.Generic.List<Vector3>();
+            Compute(origin, dir, body.teamComponent.teamIndex, body, targets, points);
+            foreach (var hc in targets)
+                hc.TakeDamage(new DamageInfo
+                {
+                    attacker = ownerObj, inflictor = ownerObj,
+                    damage = damage, crit = crit,
+                    position = hc.body.corePosition,
+                    procCoefficient = 0.3f,
+                    damageType = DamageType.Generic,
+                    damageColorIndex = DamageColorIndex.Default
+                });
+        }
+    }
+
+    public class XiChainMessage : R2API.Networking.Interfaces.INetMessage
+    {
+        NetworkInstanceId netId; Vector3 origin, dir; float damage; bool crit;
+        public XiChainMessage() { }
+        public XiChainMessage(GameObject owner, Vector3 origin, Vector3 dir, float damage, bool crit)
+        { netId = owner.GetComponent<NetworkIdentity>().netId; this.origin = origin; this.dir = dir; this.damage = damage; this.crit = crit; }
+        public void Serialize(NetworkWriter w) { w.Write(netId); w.Write(origin); w.Write(dir); w.Write(damage); w.Write(crit); }
+        public void Deserialize(NetworkReader r) { netId = r.ReadNetworkId(); origin = r.ReadVector3(); dir = r.ReadVector3(); damage = r.ReadSingle(); crit = r.ReadBoolean(); }
+        public void OnReceived() { if (!NetworkServer.active) return; var o = Util.FindNetworkObject(netId); if (o) XiChain.Apply(o, origin, dir, damage, crit); }
     }
 }
