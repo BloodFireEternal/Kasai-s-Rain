@@ -268,13 +268,13 @@ namespace SkillPack
             }
             var field = Kit.Reg(Body, "utility", "RailgunnerSolarField", "Solar Field Device",
                 "Deploy a <style=cIsDamage>solar field</style>. Allies inside gain <style=cIsUtility>10% attack speed and movement speed</style>; enemies inside take <style=cIsDamage>constant damage</style>.",
-                typeof(SolarFieldState), 14f, "RoR2/DLC1/Railgunner/Skills.Railgunner.UtilityAlt1.asset", "Weapon", false, true);
+                typeof(SolarFieldState), 14f, "RoR2/DLC1/Railgunner/RailgunnerBodyFireMineConcussive.asset", "Weapon", false, true);
 
             Kit.Try("Solar icons", () =>
             {
                 var sp = Plugin.IconOf("RoR2/DLC1/Railgunner/RailgunnerBodyChargeSnipeSuper.asset") ?? Plugin.IconOf("RoR2/DLC1/Railgunner/Skills.Railgunner.SpecialAlt1.asset");
                 if (sp && SolarDef != null) SolarDef.icon = IconKit.Map(sp, c => IconKit.Hue(c, 0.07f, 1.4f));
-                var ut = Plugin.IconOf("RoR2/DLC1/Railgunner/Skills.Railgunner.UtilityAlt1.asset");
+                var ut = Plugin.IconOf("RoR2/DLC1/Railgunner/RailgunnerBodyFireMineConcussive.asset");
                 if (ut && field != null) field.icon = IconKit.Map(ut, c => IconKit.Hue(c, 0.07f, 1.4f));
             });
             Kit.Try("Solar tracer", () =>
