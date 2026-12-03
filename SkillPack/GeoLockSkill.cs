@@ -19,7 +19,7 @@ namespace SkillPack
 
         public const float Radius = 4f, ZoneBonus = 1.0f;   // fully charged: 200% size          // charged zone is 50% bigger
         public const float ChargeTime = 5f, Range = 40f, Cooldown = 25f;
-        public const float LockMin = 1f, LockMax = 5f, BossLock = 2f;
+        public const float LockMin = 1f, LockMax = 5f, BossLock = 3f;
         public const float LargeNeeds = 0.5f, BossNeeds = 1f;       // charge fraction required
         public const float DamageMin = 5.0f, DamageMax = 10.0f;      // 500% uncharged to 1000% fully charged
 
@@ -66,7 +66,7 @@ namespace SkillPack
 
             Def = Plugin.MakeSkill("MageGeoLock", typeof(GeoLockState), "Weapon", Cooldown, "Geo-Lock",
                 "Hold to preview a zone, release to pop enemies in it up in a short hop and <style=cIsUtility>Geo-Lock</style> them for 1s: they cannot move, turn or use movement skills, and take <style=cIsDamage>500% damage</style>, up to <style=cIsDamage>1000%</style> fully charged. " +
-                "A tap only catches light enemies. <style=cIsUtility>Charge for 5s</style> to catch heavy (non-boss) enemies too, " +
+                "A tap only catches light enemies. <style=cIsUtility>Charge for 5s</style> to catch heavy enemies and roaming bosses too (portal and main bosses need a full charge and are held for just 3s), " +
                 "enlarge the zone up to <style=cIsUtility>200% size</style> and extend the lock up to <style=cIsUtility>5s</style>.");
             Def.mustKeyPress = true;
             Def.isCombatSkill = true;
@@ -116,10 +116,12 @@ namespace SkillPack
                 if (body.teamComponent.teamIndex == ownerBody.teamComponent.teamIndex) continue;
 
                 // Loader logic: bodies over the grapple hook's yank mass limit are heavy. Bosses are never affected.
-                if (body.isBoss || body.isChampion) continue;
-                if (IsHeavy(body) && charge < 0.98f) continue;
+                // Portal and main (teleporter) bosses: only a full charge, and only for 3s. Roaming bosses are just heavy enemies.
+                bool boss = body.isBoss;
+                if (boss && charge < 0.98f) continue;
+                if (!boss && IsHeavy(body) && charge < 0.98f) continue;
 
-                float dur = Mathf.Lerp(LockMin, LockMax, charge);
+                float dur = boss ? BossLock : Mathf.Lerp(LockMin, LockMax, charge);
                 body.AddTimedBuff(Buff, dur);
                 var held = body.GetComponent<GeoLockedBody>() ?? body.gameObject.AddComponent<GeoLockedBody>();
                 held.Lock(new Vector3(Random.Range(-1f, 1f) * 3f, Random.Range(7f, 10f), Random.Range(-1f, 1f) * 3f));   // a short hop in a random direction
