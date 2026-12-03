@@ -10,7 +10,7 @@ namespace SkillPack
 {
     [BepInDependency(R2API.R2API.PluginGUID)]
     [BepInDependency(R2API.RecalculateStatsAPI.PluginGUID)]
-    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.4.7")]
+    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.4.8")]
     public class Plugin : BaseUnityPlugin
     {
         public static Plugin Instance;
@@ -27,6 +27,8 @@ namespace SkillPack
             catch (System.Exception e) { Logger.LogError("Failed to register Launch Pylon: " + e); }
             try { XiSkills.Register(); }
             catch (System.Exception e) { Logger.LogError("Failed to register Xi skills: " + e); }
+            try { GeoLockSkill.Register(); }
+            catch (System.Exception e) { Logger.LogError("Failed to register Geo-Lock: " + e); }
             try { MiningPodSkill.Register(); }
             catch (System.Exception e) { Logger.LogError("Failed to register Mining Beacon: " + e); }
         }

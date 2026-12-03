@@ -1,0 +1,196 @@
+using EntityStates;
+using R2API;
+using R2API.Networking.Interfaces;
+using RoR2;
+using RoR2.Skills;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Networking;
+
+namespace SkillPack
+{
+    // Artificer secondary alt. Hold to preview a zone and charge; release to Geo-Lock enemies inside it: they
+    // cannot move, turn or use movement abilities until the debuff ends. Small enemies need no charge, large
+    // ones need half a charge, bosses need a full charge and are only held for 2s. Numbers are as specified.
+    public static class GeoLockSkill
+    {
+        public static SkillDef Def;
+        public static BuffDef Buff;
+
+        public const float Radius = 8f, ZoneBonus = 0.5f;          // charged zone is 50% bigger
+        public const float ChargeTime = 3f, Range = 40f, Cooldown = 8f;
+        public const float LockMin = 3f, LockMax = 5f, BossLock = 2f;
+        public const float LargeNeeds = 0.5f, BossNeeds = 1f;       // charge fraction required
+        public const float Damage = 0.3f;                           // 3/10 damage
+
+        public static void Register()
+        {
+            var mage = Plugin.LoadBody("Prefabs/CharacterBodies/MageBody");
+            if (!mage) { Plugin.Log.LogError("MageBody not found, Geo-Lock not added."); return; }
+
+            Buff = ScriptableObject.CreateInstance<BuffDef>();
+            Buff.name = "SkillPackGeoLock";
+            Buff.buffColor = new Color(0.55f, 0.6f, 0.7f);
+            Buff.canStack = false;
+            Buff.isDebuff = true;
+            try
+            {
+                var tex = Plugin.Load<Texture2D>("RoR2/Base/Nullifier/texBuffNullifiedIcon.tif");
+                if (tex) Buff.iconSprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f));
+            }
+            catch { }
+            ContentAddition.AddBuffDef(Buff);
+
+            Def = Plugin.MakeSkill("MageGeoLock", typeof(GeoLockState), "Weapon", Cooldown, "Geo-Lock",
+                "Hold to preview a zone, release to <style=cIsUtility>Geo-Lock</style> enemies inside it for 3s: they cannot move, turn or use movement skills, and take <style=cIsDamage>30% damage</style>. " +
+                "Only small enemies are held by a tap. <style=cIsUtility>Charge for 3s</style> to hold large enemies (half charge), bosses (full charge, 2s only), " +
+                "enlarge the zone up to <style=cIsUtility>50%</style> and extend the lock up to <style=cIsUtility>5s</style>.");
+            Def.mustKeyPress = true;
+            Def.isCombatSkill = true;
+            Def.icon = Plugin.IconOf("RoR2/Base/Mage/MageBodyIceBomb.asset");
+            Plugin.AddVariant(mage, mage.GetComponent<SkillLocator>().secondary, Def);
+
+            R2API.Networking.NetworkingAPI.RegisterMessageType<GeoLockMessage>();
+        }
+
+        public static float ZoneRadius(float charge) => Radius * (1f + ZoneBonus * charge);
+
+        // Server: lock every eligible enemy inside the zone.
+        public static void Apply(GameObject owner, Vector3 point, float charge)
+        {
+            if (!NetworkServer.active || !owner || Buff == null) return;
+            var ownerBody = owner.GetComponent<CharacterBody>();
+            if (!ownerBody) return;
+            charge = Mathf.Clamp01(charge);
+            float radius = ZoneRadius(charge);
+            var seen = new HashSet<CharacterBody>();
+            int locked = 0;
+            foreach (var c in Physics.OverlapSphere(point, radius, LayerIndex.entityPrecise.mask, QueryTriggerInteraction.Collide))
+            {
+                var hb = c.GetComponent<HurtBox>();
+                var hc = hb ? hb.healthComponent : null;
+                var body = hc ? hc.body : null;
+                if (!body || !hc.alive || !seen.Add(body)) continue;
+                if (body.teamComponent.teamIndex == ownerBody.teamComponent.teamIndex) continue;
+
+                bool boss = body.isBoss || body.isChampion;
+                bool large = !boss && body.hullClassification >= HullClassification.Golem;
+                if (boss && charge < BossNeeds - 0.02f) continue;
+                if (large && charge < LargeNeeds) continue;
+
+                float dur = boss ? BossLock : Mathf.Lerp(LockMin, LockMax, charge);
+                body.AddTimedBuff(Buff, dur);
+                var held = body.GetComponent<GeoLockedBody>() ?? body.gameObject.AddComponent<GeoLockedBody>();
+                held.Lock();
+                hc.TakeDamage(new DamageInfo
+                {
+                    attacker = owner,
+                    damage = ownerBody.damage * Damage,
+                    position = body.corePosition,
+                    crit = false,
+                    procCoefficient = 0.5f,
+                    damageType = DamageType.Generic,
+                    damageColorIndex = DamageColorIndex.Default
+                });
+                locked++;
+            }
+            Plugin.Log.LogInfo("Geo-Lock cast: charge=" + charge.ToString("0.00") + " radius=" + radius.ToString("0.0") + " locked=" + locked);
+        }
+    }
+
+    // Holds a body in place while it has the Geo-Lock debuff (server side).
+    public class GeoLockedBody : MonoBehaviour
+    {
+        CharacterBody body; CharacterMotor motor; CharacterDirection dir; Rigidbody rb;
+        Vector3 pos; bool locked;
+
+        void Awake() { body = GetComponent<CharacterBody>(); motor = GetComponent<CharacterMotor>(); dir = GetComponent<CharacterDirection>(); rb = GetComponent<Rigidbody>(); }
+
+        public void Lock() { pos = transform.position; locked = true; }
+
+        void FixedUpdate()
+        {
+            if (!locked) return;
+            if (!body || !body.HasBuff(GeoLockSkill.Buff)) { locked = false; return; }
+            if (body.inputBank) body.inputBank.moveVector = Vector3.zero;
+            if (dir) dir.moveVector = Vector3.zero;
+            if (motor)
+            {
+                motor.velocity = Vector3.zero;
+                motor.rootMotion = Vector3.zero;
+                if (motor.Motor) motor.Motor.SetPosition(pos);
+            }
+            else if (rb && !rb.isKinematic) { rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero; rb.position = pos; }
+        }
+    }
+
+    public class GeoLockMessage : INetMessage
+    {
+        NetworkInstanceId netId; Vector3 point; float charge;
+        public GeoLockMessage() { }
+        public GeoLockMessage(GameObject owner, Vector3 point, float charge)
+        { netId = owner.GetComponent<NetworkIdentity>().netId; this.point = point; this.charge = charge; }
+        public void Serialize(NetworkWriter w) { w.Write(netId); w.Write(point); w.Write(charge); }
+        public void Deserialize(NetworkReader r) { netId = r.ReadNetworkId(); point = r.ReadVector3(); charge = r.ReadSingle(); }
+        public void OnReceived()
+        {
+            if (!NetworkServer.active) return;
+            var obj = Util.FindNetworkObject(netId);
+            if (obj) GeoLockSkill.Apply(obj, point, charge);
+        }
+    }
+
+    // Hold: a ground zone preview follows the aim point and grows with charge. Release: cast.
+    public class GeoLockState : BaseSkillState
+    {
+        GameObject indicator;
+        float charge;
+        Vector3 point;
+
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            var prefab = Plugin.Load<GameObject>("RoR2/Base/Common/TeamAreaIndicator, GroundOnly.prefab");
+            if (prefab && isAuthority) indicator = Object.Instantiate(prefab);
+            UpdatePreview();
+            if (isAuthority) PlayAnimation("Gesture, Override", "PrepFlamethrower", "Flamethrower.playbackRate", 0.5f);
+        }
+
+        void UpdatePreview()
+        {
+            charge = Mathf.Clamp01(fixedAge / GeoLockSkill.ChargeTime);
+            var ray = GetAimRay();
+            int mask = LayerIndex.world.mask;
+            point = ray.origin + ray.direction * GeoLockSkill.Range;
+            if (Physics.Raycast(ray, out var hit, GeoLockSkill.Range, mask, QueryTriggerInteraction.Ignore)) point = hit.point;
+            else if (Physics.Raycast(point + Vector3.up * 5f, Vector3.down, out hit, 60f, mask, QueryTriggerInteraction.Ignore)) point = hit.point;
+            if (indicator)
+            {
+                indicator.transform.position = point;
+                indicator.transform.localScale = Vector3.one * (GeoLockSkill.ZoneRadius(charge) * 2f);
+            }
+        }
+
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (!isAuthority) return;
+            UpdatePreview();
+            if (!inputBank.skill2.down)
+            {
+                if (NetworkServer.active) GeoLockSkill.Apply(gameObject, point, charge);
+                else new GeoLockMessage(gameObject, point, charge).Send(R2API.Networking.NetworkDestination.Server);
+                outer.SetNextStateToMain();
+            }
+        }
+
+        public override void OnExit()
+        {
+            if (indicator) Object.Destroy(indicator);
+            PlayCrossfade("Gesture, Override", "BufferEmpty", 0.2f);
+            base.OnExit();
+        }
+
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
+    }
+}
