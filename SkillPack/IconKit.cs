@@ -35,6 +35,13 @@ namespace SkillPack
             return ToSprite(t);
         }
 
+        public static Color Silver(Color c)
+        {
+            float l = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f;
+            float g = 0.3f + 0.7f * l;
+            return new Color(g, g, Mathf.Min(1f, g * 1.05f), c.a);
+        }
+
         // Upside-down copy of an icon.
         public static Sprite FlipV(Sprite src)
         {
