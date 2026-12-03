@@ -137,7 +137,22 @@ namespace SkillPack
             }
             // The Alloy Worship Unit's ground knock-up burst, in dark Xi yellow, fitted to the zone.
             var fx = LaunchFx ?? Plugin.Load<GameObject>("RoR2/Base/RoboBallBoss/RoboBallBossDelayKnockupEffect.prefab");
-            try { if (fx) EffectManager.SpawnEffect(fx, new EffectData { origin = point, scale = radius / 2.5f }, true); }
+            // The effect does not scale to a wide area well, so cover the zone: one burst in the middle and a ring of them around it.
+            try
+            {
+                if (fx)
+                {
+                    float es = Mathf.Max(1f, radius / 5f);
+                    EffectManager.SpawnEffect(fx, new EffectData { origin = point, scale = es }, true);
+                    for (int i = 0; i < 6; i++)
+                    {
+                        float ang = i * Mathf.PI * 2f / 6f;
+                        var p = point + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * radius * 0.65f;
+                        if (Physics.Raycast(p + Vector3.up * 8f, Vector3.down, out var gh, 24f, LayerIndex.world.mask, QueryTriggerInteraction.Ignore)) p = gh.point;
+                        EffectManager.SpawnEffect(fx, new EffectData { origin = p, scale = es }, true);
+                    }
+                }
+            }
             catch (System.Exception e) { Plugin.Log.LogWarning("Geo-Lock launch fx: " + e.Message); }
             Plugin.Log.LogInfo("Geo-Lock cast: charge=" + charge.ToString("0.00") + " radius=" + radius.ToString("0.0") + " locked=" + locked);
         }
