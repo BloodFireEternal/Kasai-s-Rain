@@ -1,0 +1,546 @@
+using EntityStates;
+using R2API;
+using RoR2;
+using RoR2.Projectile;
+using RoR2.Skills;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Networking;
+
+namespace SkillPack
+{
+    // ---------------------------------------------------------------- REX
+    public static class RexKit
+    {
+        const string Roots = "RoR2/Base/Treebot/EntangleEffect.prefab";
+
+        public static void Register()
+        {
+            const string body = "RoR2/Base/Treebot/TreebotBody.prefab";
+            Kit.Reg(body, "utility", "RexGroundwork", "Groundwork",
+                "Raise a <style=cIsUtility>zone of thorns</style> around you for 8s. Grounded enemies are <style=cIsDamage>damaged for every 5 meters they move</style> through the thorns and <style=cIsUtility>slowed by 10%</style>. Ground only.",
+                typeof(GroundworkState), 16f, "RoR2/Base/Treebot/TreebotBodyFireFruitSeed.asset");
+            Kit.Reg(body, "primary", "RexInvasiveIvy", "Invasive Ivy",
+                "Send a <style=cIsUtility>slow-moving path of thorns</style> along the ground. Grounded enemies on the thorns take <style=cIsDamage>damage over time</style> and are slowed. Ground only.",
+                typeof(InvasiveIvyState), 1.2f, "RoR2/Base/Treebot/TreebotBodyFireSyringe.asset", "Weapon", true, false);
+            Kit.Reg(body, "secondary", "RexAerialIvy", "Aerial Ivy",
+                "<style=cIsUtility>Hold to charge</style> a needle every 0.33s while harmless thorns grow around you. Release to <style=cIsDamage>erupt every needle</style> from the thorns for <style=cIsDamage>140% damage</style> each.",
+                typeof(AerialIvyState), 3f, "RoR2/Base/Treebot/TreebotBodyPlantSonicBoom.asset");
+
+            SkillOps.Add("groundwork", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Groundwork(o, a)));
+            SkillOps.Add("ivy", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Ivy(o, a, b)));
+        }
+
+        public static GameObject RootsPrefab() => Plugin.Load<GameObject>(Roots);
+
+        static bool Grounded(HealthComponent hc) => hc.body.characterMotor && hc.body.characterMotor.isGrounded;
+
+        static IEnumerator Groundwork(GameObject owner, Vector3 c)
+        {
+            var body = owner ? owner.GetComponent<CharacterBody>() : null;
+            if (!body) yield break;
+            var last = new Dictionary<HealthComponent, Vector3>();
+            var acc = new Dictionary<HealthComponent, float>();
+            float t = 0f;
+            while (t < 8f)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    var o = Random.insideUnitCircle * 10f;
+                    var p = c + new Vector3(o.x, 0f, o.y);
+                    if (Physics.Raycast(p + Vector3.up * 5f, Vector3.down, out var h, 15f, LayerIndex.world.mask)) p = h.point;
+                    Kit.Fx(Roots, p, 1.2f);
+                }
+                foreach (var hc in Kit.Enemies(owner, c, 10f))
+                {
+                    if (!Grounded(hc)) continue;
+                    hc.body.AddTimedBuff(Kit.ThornSlow, 0.6f);
+                    var fp = hc.body.footPosition;
+                    if (last.TryGetValue(hc, out var lp))
+                    {
+                        float d = Vector2.Distance(new Vector2(fp.x, fp.z), new Vector2(lp.x, lp.z));
+                        float total = (acc.TryGetValue(hc, out var a0) ? a0 : 0f) + d;
+                        while (total >= 5f) { total -= 5f; Kit.Hit(hc, owner, body.damage * 1.2f, Vector3.zero, DamageType.Generic, 0.4f); }
+                        acc[hc] = total;
+                    }
+                    last[hc] = fp;
+                }
+                t += 0.25f;
+                yield return new WaitForSeconds(0.25f);
+            }
+        }
+
+        static IEnumerator Ivy(GameObject owner, Vector3 start, Vector3 dir)
+        {
+            var body = owner ? owner.GetComponent<CharacterBody>() : null;
+            if (!body) yield break;
+            dir.y = 0f; dir.Normalize();
+            var patches = new List<KeyValuePair<Vector3, float>>();
+            Vector3 front = start; float travelled = 0f, spawnAcc = 0f, tick = 0f, t = 0f;
+            while (t < 7f)
+            {
+                const float dt = 0.1f;
+                if (travelled < 26f)
+                {
+                    Vector3 next = front + dir * 6f * dt;
+                    if (Physics.Raycast(next + Vector3.up * 3f, Vector3.down, out var h, 10f, LayerIndex.world.mask)) next = h.point;
+                    float step = Vector3.Distance(front, next);
+                    travelled += step; spawnAcc += step; front = next;
+                    if (spawnAcc >= 1.5f) { spawnAcc = 0f; patches.Add(new KeyValuePair<Vector3, float>(front, t + 4f)); Kit.Fx(Roots, front, 1.4f); }
+                }
+                patches.RemoveAll(p => p.Value < t);
+                tick += dt;
+                if (tick >= 0.4f)
+                {
+                    tick = 0f;
+                    var hit = new HashSet<HealthComponent>();
+                    foreach (var p in patches)
+                        foreach (var hc in Kit.Enemies(owner, p.Key, 2.5f))
+                        {
+                            if (!Grounded(hc) || !hit.Add(hc)) continue;
+                            hc.body.AddTimedBuff(Kit.ThornSlow, 0.8f);
+                            Kit.Hit(hc, owner, body.damage * 0.4f, Vector3.zero, DamageType.Generic, 0.3f);
+                        }
+                }
+                t += dt;
+                yield return new WaitForSeconds(dt);
+            }
+        }
+    }
+
+    public class GroundworkState : KState
+    {
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            if (isAuthority)
+            {
+                if (characterMotor && characterMotor.isGrounded) Op("groundwork", characterBody.footPosition, Vector3.zero);
+                else if (activatorSkillSlot) activatorSkillSlot.AddOneStock();
+            }
+        }
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.3f) outer.SetNextStateToMain(); }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+
+    public class InvasiveIvyState : KState
+    {
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            StartAimMode(0.5f, false);
+            if (isAuthority)
+            {
+                if (characterMotor && characterMotor.isGrounded) Op("ivy", characterBody.footPosition, GetAimRay().direction);
+            }
+        }
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.8f) outer.SetNextStateToMain(); }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+
+    public class AerialIvyState : KState
+    {
+        const int Max = 14;
+        float interval; bool released;
+        readonly List<GameObject> thorns = new List<GameObject>();
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            float cs = activatorSkillSlot ? activatorSkillSlot.cooldownScale : 1f;
+            interval = Mathf.Max(0.08f, 0.33f * cs);
+        }
+        void AddThorn()
+        {
+            float ang = thorns.Count * (360f / Max) * Mathf.Deg2Rad;
+            var p = characterBody.footPosition + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * 2.4f;
+            var pf = RexKit.RootsPrefab();
+            GameObject g;
+            if (pf)
+            {
+                g = Object.Instantiate(pf, p, Quaternion.identity);
+                foreach (var d in g.GetComponentsInChildren<DestroyOnTimer>(true)) Object.Destroy(d);
+                foreach (var e in g.GetComponentsInChildren<EffectComponent>(true)) Object.Destroy(e);
+                g.transform.localScale = Vector3.one * 0.7f;
+            }
+            else g = new GameObject("thorn");
+            g.transform.position = p;
+            thorns.Add(g);
+        }
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (released) return;
+            StartAimMode(0.3f, false);
+            int n = Mathf.Min(Max, Mathf.FloorToInt(fixedAge / interval));
+            while (thorns.Count < n) AddThorn();
+            if (isAuthority && !inputBank.skill2.down && fixedAge > 0.15f)
+            {
+                released = true;
+                var syr = Plugin.Load<GameObject>("RoR2/Base/Treebot/SyringeProjectile.prefab");
+                var ray = GetAimRay();
+                Vector3 aim = ray.origin + ray.direction * 45f;
+                if (syr)
+                    foreach (var th in thorns)
+                    {
+                        var pos = th.transform.position + Vector3.up * 0.6f;
+                        var dir = (aim - pos).normalized + Random.insideUnitSphere * 0.03f;
+                        ProjectileManager.instance.FireProjectile(syr, pos, Util.QuaternionSafeLookRotation(dir), gameObject, damageStat * 1.4f, 100f, RollCrit());
+                    }
+                outer.SetNextStateToMain();
+            }
+        }
+        public override void OnExit()
+        {
+            foreach (var t in thorns) if (t) Object.Destroy(t);
+            base.OnExit();
+        }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
+    }
+
+    // ---------------------------------------------------------------- Artificer: Winterhold
+    public static class Winter
+    {
+        public static readonly Dictionary<HealthComponent, float> Frozen = new Dictionary<HealthComponent, float>();
+        public static bool Dealing;
+
+        public static void Register()
+        {
+            Kit.Reg("RoR2/Base/Mage/MageBody.prefab", "special", "MageWinterhold", "Winterhold",
+                "<style=cIsUtility>Hold to charge</style> a winter storm, moving slower. It rages for 8s, hitting every enemy in it for <style=cIsDamage>800% damage per second</style>. " +
+                "Enemies at <style=cIsHealth>25% health</style> are <style=cIsUtility>frozen</style> for 2s (renewed by the storm), and any other damage <style=cIsHealth>executes</style> them. " +
+                "Portal bosses freeze at 12.5% and main bosses at 7.5%.",
+                typeof(WinterholdState), 30f, "RoR2/Base/Mage/MageBodyIceBomb.asset");
+            SkillOps.Add("winter", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Storm(o, a)));
+            try
+            {
+                var harmony = new HarmonyLib.Harmony("com.bloodfireeternal.skillpack.winterhold");
+                harmony.Patch(typeof(HealthComponent).GetMethod("TakeDamage", new[] { typeof(DamageInfo) }),
+                    prefix: new HarmonyLib.HarmonyMethod(typeof(Winter).GetMethod(nameof(ExecutePrefix), System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)));
+            }
+            catch (System.Exception e) { Plugin.Log.LogError("Winterhold execute patch failed: " + e); }
+        }
+
+        static void ExecutePrefix(HealthComponent __instance, DamageInfo damageInfo)
+        {
+            if (Dealing || !NetworkServer.active || damageInfo == null || !__instance) return;
+            if (!Frozen.TryGetValue(__instance, out float until)) return;
+            if (Time.time > until) { Frozen.Remove(__instance); return; }
+            damageInfo.damage = __instance.fullCombinedHealth * 10f + 1f;
+            damageInfo.damageType = DamageType.BypassArmor | DamageType.BypassBlock | DamageType.BypassOneShotProtection;
+        }
+
+        static float Threshold(CharacterBody b)
+        {
+            if (!b.isBoss) return 0.25f;
+            string n = b.name;
+            if (n.Contains("Brother") || n.Contains("VoidRaidCrab") || n.Contains("FalseSon") || n.Contains("ScavLunar")) return 0.075f;
+            if (n.Contains("TitanGold") || n.Contains("SuperRoboBall") || n.Contains("Aurelionite")) return 0.125f;
+            return 0.25f;
+        }
+
+        static IEnumerator Storm(GameObject owner, Vector3 c)
+        {
+            var body = owner ? owner.GetComponent<CharacterBody>() : null;
+            if (!body) yield break;
+            float t = 0f;
+            while (t < 8f)
+            {
+                var o = Random.insideUnitCircle * 15f;
+                Kit.Fx("RoR2/Base/ElementalRings/IceRingExplosion.prefab", c + new Vector3(o.x, 0.5f, o.y), 1.5f);
+                foreach (var hc in Kit.Enemies(owner, c, 18f))
+                {
+                    Dealing = true;
+                    Kit.Hit(hc, owner, body.damage * 2f, Vector3.zero, DamageType.Generic, 0.5f);
+                    Dealing = false;
+                    if (hc && hc.alive && hc.combinedHealthFraction <= Threshold(hc.body))
+                    {
+                        Frozen[hc] = Time.time + 2f;
+                        var soh = hc.GetComponent<SetStateOnHurt>();
+                        if (soh && soh.canBeFrozen) soh.SetFrozen(2f);
+                    }
+                }
+                t += 0.25f;
+                yield return new WaitForSeconds(0.25f);
+            }
+        }
+    }
+
+    public class WinterholdState : KState
+    {
+        const float Charge = 1.2f;
+        bool fired;
+        float oldPenalty = 1f;
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            TryPlay(new[] { "Gesture, Override" }, new[] { "PrepWall" }, Charge);
+            if (characterMotor) { oldPenalty = characterMotor.walkSpeedPenaltyCoefficient; characterMotor.walkSpeedPenaltyCoefficient = 0.4f; }
+        }
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            StartAimMode(0.3f, false);
+            if (fired || !isAuthority) return;
+            if ((!inputBank.skill4.down && fixedAge >= 0.3f) || fixedAge >= Charge * 2f)
+            {
+                fired = true;
+                if (fixedAge >= Charge)
+                {
+                    var ray = GetAimRay();
+                    Vector3 c = Physics.Raycast(ray, out var h, 45f, LayerIndex.world.mask) ? h.point : ray.origin + ray.direction * 30f;
+                    Op("winter", c, Vector3.zero);
+                    TryPlay(new[] { "Gesture, Override" }, new[] { "FireWall" }, 0.4f);
+                }
+                else if (activatorSkillSlot) activatorSkillSlot.AddOneStock();
+                outer.SetNextStateToMain();
+            }
+        }
+        public override void OnExit()
+        {
+            if (characterMotor) characterMotor.walkSpeedPenaltyCoefficient = oldPenalty;
+            base.OnExit();
+        }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
+    }
+
+    // ---------------------------------------------------------------- Bandit: Escapist
+    public static class BanditKit
+    {
+        public static void Register()
+        {
+            Kit.Reg("RoR2/Base/Bandit2/Bandit2Body.prefab", "utility", "BanditEscapist", "Escapist",
+                "Throw a smoke bomb that lingers for 10s, <style=cIsUtility>cloaking every enemy and player</style> inside it. Leaving the zone keeps you hidden for 1 more second.",
+                typeof(EscapistState), 25f, "RoR2/Base/Bandit2/ThrowSmokebomb.asset");
+            SkillOps.Add("escapist", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Smoke(a)));
+        }
+
+        static IEnumerator Smoke(Vector3 c)
+        {
+            float t = 0f, fx = 0f;
+            while (t < 10f)
+            {
+                if (fx <= 0f) { fx = 2f; Kit.Fx("RoR2/Base/Bandit2/Bandit2SmokeBomb.prefab", c, 1f); }
+                foreach (var b in new List<CharacterBody>(CharacterBody.readOnlyInstancesList))
+                    if (b && Vector3.Distance(b.corePosition, c) <= 12f) b.AddTimedBuff(RoR2Content.Buffs.Cloak, 1f);
+                t += 0.2f; fx -= 0.2f;
+                yield return new WaitForSeconds(0.2f);
+            }
+        }
+    }
+
+    public class EscapistState : KState
+    {
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            TryPlay(new[] { "Gesture, Additive", "Gesture, Override" }, new[] { "ThrowSmokebomb", "PrepSmokebomb" }, 0.4f);
+            if (isAuthority)
+            {
+                var ray = GetAimRay();
+                Vector3 c = Physics.Raycast(ray, out var h, 25f, LayerIndex.world.mask) ? h.point : characterBody.footPosition + ray.direction * 10f;
+                Op("escapist", c, Vector3.zero);
+            }
+        }
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.4f) outer.SetNextStateToMain(); }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+
+    // ---------------------------------------------------------------- Operator: Swap Protocol
+    public static class OperatorKit
+    {
+        public static void Register()
+        {
+            Kit.Reg("RoR2/DLC3/Drone Tech/DroneTechBody.prefab", "utility", "OperatorSwapProtocol", "Swap Protocol",
+                "<style=cIsUtility>Hold</style> to mark all your drones. Look at one and release to <style=cIsUtility>phase-swap places</style> with it.",
+                typeof(SwapProtocolState), 8f, null);
+            SkillOps.Add("swap", (o, a, b, f1, f2, t) =>
+            {
+                if (!t) return;
+                Kit.Fx("RoR2/Base/Huntress/HuntressBlinkEffect.prefab", a, 1.5f);
+                Kit.Fx("RoR2/Base/Huntress/HuntressBlinkEffect.prefab", b, 1.5f);
+                TeleportHelper.TeleportGameObject(o, b);
+                TeleportHelper.TeleportGameObject(t, a);
+            });
+        }
+    }
+
+    public class SwapProtocolState : KState
+    {
+        readonly Dictionary<CharacterBody, GameObject> icons = new Dictionary<CharacterBody, GameObject>();
+        CharacterBody sel;
+
+        IEnumerable<CharacterBody> Drones()
+        {
+            foreach (var b in CharacterBody.readOnlyInstancesList)
+            {
+                if (!b || b == characterBody || !b.master || !b.master.minionOwnership) continue;
+                if (b.master.minionOwnership.ownerMaster == characterBody.master) yield return b;
+            }
+        }
+
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (!isAuthority) return;
+            var ray = GetAimRay();
+            sel = null; float best = 0.96f;
+            var live = new HashSet<CharacterBody>();
+            foreach (var d in Drones())
+            {
+                live.Add(d);
+                if (!icons.TryGetValue(d, out var ic) || !ic)
+                {
+                    var pf = Plugin.Load<GameObject>("RoR2/Base/Common/PoiPositionIndicator.prefab");
+                    if (pf)
+                    {
+                        ic = Object.Instantiate(pf);
+                        var pi = ic.GetComponent<PositionIndicator>();
+                        if (pi) pi.targetTransform = d.coreTransform;
+                        icons[d] = ic;
+                    }
+                }
+                float dot = Vector3.Dot(ray.direction, (d.corePosition - ray.origin).normalized);
+                if (dot > best) { best = dot; sel = d; }
+            }
+            foreach (var kv in icons)
+            {
+                if (!kv.Value) continue;
+                var pi = kv.Value.GetComponent<PositionIndicator>();
+                float s = kv.Key == sel ? 1.8f : 1f;
+                if (pi && pi.insideViewObject) pi.insideViewObject.transform.localScale = Vector3.one * s;
+            }
+            if (!inputBank.skill3.down && fixedAge > 0.15f)
+            {
+                if (sel) Op("swap", characterBody.corePosition, sel.corePosition, 0f, 0f, sel.gameObject);
+                else if (activatorSkillSlot) activatorSkillSlot.AddOneStock();
+                outer.SetNextStateToMain();
+            }
+        }
+
+        public override void OnExit()
+        {
+            foreach (var kv in icons) if (kv.Value) Object.Destroy(kv.Value);
+            icons.Clear();
+            base.OnExit();
+        }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
+    }
+
+    // ---------------------------------------------------------------- Engineer: Sound Wave Projector
+    public static class SoundWaveKit
+    {
+        public static void Register()
+        {
+            Kit.Reg("RoR2/Base/Engi/EngiBody.prefab", "primary", "EngiSoundWave", "Sound Wave Projector",
+                "Fire sound waves from both shoulder cannons, hitting enemies in a cone in front of each <style=cIsDamage>twice for 110% damage</style> and <style=cIsUtility>pushing them away</style>. Bosses cannot be pushed.",
+                typeof(SoundWaveState), 0.5f, "RoR2/Base/Engi/EngiBodyFireGrenade.asset", "Weapon", true, false);
+            SkillOps.Add("soundwave", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Wave(o, a, b)));
+        }
+
+        static IEnumerator Wave(GameObject owner, Vector3 origin, Vector3 dir)
+        {
+            var body = owner ? owner.GetComponent<CharacterBody>() : null;
+            if (!body) yield break;
+            var right = Vector3.Cross(Vector3.up, dir).normalized;
+            foreach (float s in new[] { -1f, 1f })
+                Kit.Fx("RoR2/Base/ClayBruiser/ClayShockwaveEffect.prefab", origin + right * s * 0.9f + Vector3.up * 0.4f, 1f, Util.QuaternionSafeLookRotation(dir));
+            for (int hitNo = 0; hitNo < 2; hitNo++)
+            {
+                foreach (var hc in Kit.Enemies(owner, origin + dir * 8f, 12f))
+                {
+                    var v = hc.body.corePosition - origin;
+                    if (v.magnitude > 16f || Vector3.Angle(dir, v) > 40f) continue;
+                    Kit.Hit(hc, owner, body.damage * 1.1f, Kit.IsBoss(hc.body) ? Vector3.zero : dir * 1800f, DamageType.Generic, 0.5f);
+                }
+                yield return new WaitForSeconds(0.15f);
+            }
+        }
+    }
+
+    public class SoundWaveState : KState
+    {
+        float next;
+        public override void OnEnter() { base.OnEnter(); TryPlay(new[] { "Gesture, Additive", "Gesture, Override" }, new[] { "FireGrenade", "FireGrenades" }, 0.4f); }
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (!isAuthority) return;
+            StartAimMode(0.4f, false);
+            if (fixedAge >= next)
+            {
+                next = fixedAge + 0.5f / Mathf.Max(0.5f, attackSpeedStat);
+                var ray = GetAimRay();
+                Op("soundwave", ray.origin, ray.direction);
+            }
+            if (!inputBank.skill1.down && fixedAge > 0.45f) outer.SetNextStateToMain();
+        }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+
+    // ---------------------------------------------------------------- Acrid: Spew
+    public static class SpewKit
+    {
+        public static void Register()
+        {
+            Kit.Reg("RoR2/Base/Croco/CrocoBody.prefab", "primary", "CrocoSpew", "Spew",
+                "<style=cIsDamage>Hold</style> to spew a cone of dark poison, hitting for <style=cIsDamage>55% damage</style> repeatedly and applying <style=cIsDamage>poison</style>.",
+                typeof(SpewState), 0.2f, "RoR2/Base/Croco/CrocoSlash.asset", "Weapon", true, false);
+            SkillOps.Add("spew", (o, a, b, f1, f2, t) =>
+            {
+                var body = o.GetComponent<CharacterBody>();
+                if (!body) return;
+                foreach (var hc in Kit.Enemies(o, a + b * 9f, 12f))
+                {
+                    var v = hc.body.corePosition - a;
+                    if (v.magnitude > 18f || Vector3.Angle(b, v) > 28f) continue;
+                    Kit.Hit(hc, o, body.damage * 0.55f, b * 100f, DamageType.PoisonOnHit, 0.5f);
+                }
+            });
+        }
+
+        public static Color Green(Color c)
+        {
+            Color.RGBToHSV(c, out _, out float s, out float v);
+            var o = Color.HSVToRGB(0.27f, Mathf.Max(s, 0.65f), v);
+            o.a = c.a;
+            return o;
+        }
+    }
+
+    public class SpewState : KState
+    {
+        GameObject fx; float next;
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            var pf = Plugin.Load<GameObject>("RoR2/Base/Drones/DroneFlamethrowerEffect.prefab");
+            var m = Muz("MuzzleMouth", "Mouth", "MuzzleHandR");
+            if (pf)
+            {
+                fx = Object.Instantiate(pf, m ? m : transform);
+                fx.transform.localPosition = Vector3.zero; fx.transform.localRotation = Quaternion.identity;
+                foreach (var d in fx.GetComponentsInChildren<DestroyOnTimer>(true)) Object.Destroy(d);
+                foreach (var e in fx.GetComponentsInChildren<EffectComponent>(true)) Object.Destroy(e);
+                XiColor.RecolorObject(fx, SpewKit.Green);
+                foreach (var ps in fx.GetComponentsInChildren<ParticleSystem>(true)) { var mn = ps.main; mn.loop = true; ps.Play(true); }
+            }
+        }
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (fx && fx.transform.parent == transform) { var r = GetAimRay(); fx.transform.position = r.origin; fx.transform.rotation = Util.QuaternionSafeLookRotation(r.direction); }
+            if (!isAuthority) return;
+            StartAimMode(0.4f, false);
+            if (fixedAge >= next)
+            {
+                next = fixedAge + 0.1f / Mathf.Max(0.5f, attackSpeedStat);
+                var ray = GetAimRay();
+                Op("spew", ray.origin, ray.direction);
+            }
+            if (!inputBank.skill1.down && fixedAge > 0.2f) outer.SetNextStateToMain();
+        }
+        public override void OnExit() { if (fx) Object.Destroy(fx); base.OnExit(); }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+}

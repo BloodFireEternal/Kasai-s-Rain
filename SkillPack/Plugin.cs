@@ -10,7 +10,7 @@ namespace SkillPack
 {
     [BepInDependency(R2API.R2API.PluginGUID)]
     [BepInDependency(R2API.RecalculateStatsAPI.PluginGUID)]
-    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.5.20")]
+    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.6.0")]
     public class Plugin : BaseUnityPlugin
     {
         public static Plugin Instance;
@@ -33,6 +33,21 @@ namespace SkillPack
             catch (System.Exception e) { Logger.LogError("Failed to register Evaporate: " + e); }
             try { MiningPodSkill.Register(); }
             catch (System.Exception e) { Logger.LogError("Failed to register Mining Beacon: " + e); }
+
+            Kit.Try("Kit", Kit.Init);
+            Kit.Try("Captain skills", CaptainKit.Register);
+            Kit.Try("Huntress skills", HuntressKit.Register);
+            Kit.Try("Mercenary skills", MercKit.Register);
+            Kit.Try("Loader Harpoon", LoaderKit.Register);
+            Kit.Try("MUL-T OverClock", ToolbotKit.Register);
+            Kit.Try("REX skills", RexKit.Register);
+            Kit.Try("Winterhold", Winter.Register);
+            Kit.Try("Escapist", BanditKit.Register);
+            Kit.Try("Swap Protocol", OperatorKit.Register);
+            Kit.Try("Sound Wave Projector", SoundWaveKit.Register);
+            Kit.Try("Spew", SpewKit.Register);
+            Kit.Try("Void Fiend skills", VoidKit.Register);
+            Kit.Try("Burst Fire", CommandoKit.Register);
         }
 
         // Load any asset by its real addressables key (the keys come from the game's own catalog.json).

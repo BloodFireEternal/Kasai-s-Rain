@@ -1,0 +1,518 @@
+using EntityStates;
+using R2API;
+using RoR2;
+using RoR2.Projectile;
+using RoR2.Skills;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Networking;
+
+namespace SkillPack
+{
+    // ---------------------------------------------------------------- Captain
+    public static class CaptainKit
+    {
+        public static GameObject MiniGrenade;
+
+        public static void Register()
+        {
+            Kit.Reg("RoR2/Base/Captain/CaptainBody.prefab", "utility", "CaptainDownpour", "Downpour",
+                "Call a barrage from your ship over a <style=cIsUtility>large zone</style>. 20 heavy shells fall at random spots, each dealing " +
+                "<style=cIsDamage>600% damage</style> to enemies and <style=cIsHealth>15% max health</style> to every player caught in them.",
+                typeof(DownpourState), 60f, "RoR2/Base/Captain/CallAirstrikeAlt.asset");
+            Kit.Reg("RoR2/Base/Captain/CaptainBody.prefab", "primary", "CaptainLobGrenade", "Mini Grenade",
+                "Lob a small grenade for <style=cIsDamage>300% damage</style> in an area. <style=cIsUtility>Hold to throw it faster</style>.",
+                typeof(LobGrenadeState), 0.7f, "RoR2/Base/Captain/CaptainShotgun.asset");
+
+            var src = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiGrenadeProjectile.prefab");
+            if (src)
+            {
+                MiniGrenade = PrefabAPI.InstantiateClone(src, "CaptainMiniGrenade", true);
+                var pc = MiniGrenade.GetComponent<ProjectileController>();
+                if (pc && pc.ghostPrefab)
+                {
+                    var g = PrefabAPI.InstantiateClone(pc.ghostPrefab, "CaptainMiniGrenadeGhost", false);
+                    g.transform.localScale *= 0.4f;
+                    pc.ghostPrefab = g;
+                }
+                var ex = MiniGrenade.GetComponent<ProjectileImpactExplosion>();
+                if (ex) { ex.blastRadius = 6f; ex.blastDamageCoefficient = 1f; }
+                MiniGrenade.transform.localScale *= 0.5f;
+                ContentAddition.AddProjectile(MiniGrenade);
+            }
+            SkillOps.Add("downpour", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Downpour(o, a)));
+        }
+
+        static IEnumerator Downpour(GameObject owner, Vector3 c)
+        {
+            var proj = Plugin.Load<GameObject>("RoR2/Base/Captain/CaptainAirstrikeProjectile1.prefab");
+            var body = owner ? owner.GetComponent<CharacterBody>() : null;
+            if (!proj || !body) yield break;
+            var pie = proj.GetComponent<ProjectileImpactExplosion>();
+            float delay = pie ? Mathf.Max(0.5f, pie.lifetime) : 2f;
+            float rad = pie && pie.blastRadius > 0f ? pie.blastRadius : 10f;
+            for (int i = 0; i < 20; i++)
+            {
+                var o = Random.insideUnitCircle * 22f;
+                var p = c + new Vector3(o.x, 0f, o.y);
+                if (Physics.Raycast(p + Vector3.up * 40f, Vector3.down, out var h, 90f, LayerIndex.world.mask)) p = h.point;
+                ProjectileManager.instance.FireProjectile(proj, p, Quaternion.identity, owner, body.damage * 6f, 0f, body.RollCrit());
+                Plugin.Instance.StartCoroutine(PlayerHit(owner, p, rad, delay));
+                yield return new WaitForSeconds(Random.Range(0.2f, 0.5f));
+            }
+        }
+
+        static IEnumerator PlayerHit(GameObject owner, Vector3 p, float rad, float delay)
+        {
+            yield return new WaitForSeconds(delay);
+            var list = new List<CharacterBody>(CharacterBody.readOnlyInstancesList);
+            foreach (var b in list)
+            {
+                if (!b || !b.isPlayerControlled || !b.healthComponent || !b.healthComponent.alive) continue;
+                if (Vector3.Distance(b.corePosition, p) > rad) continue;
+                b.healthComponent.TakeDamage(new DamageInfo
+                {
+                    attacker = owner, inflictor = owner, damage = b.healthComponent.fullCombinedHealth * 0.15f,
+                    position = b.corePosition, procCoefficient = 0f, damageType = DamageType.BypassArmor, damageColorIndex = DamageColorIndex.Default
+                });
+            }
+        }
+    }
+
+    public class DownpourState : KState
+    {
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            if (isAuthority)
+            {
+                var ray = GetAimRay();
+                Vector3 c = Physics.Raycast(ray, out var h, 120f, LayerIndex.world.mask) ? h.point : ray.origin + ray.direction * 60f;
+                Op("downpour", c, Vector3.zero);
+            }
+        }
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.5f) outer.SetNextStateToMain(); }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+
+    public class LobGrenadeState : KState
+    {
+        bool fired;
+        public override void OnEnter() { base.OnEnter(); StartAimMode(0.6f, false); }
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (!isAuthority || fired) return;
+            if (!inputBank.skill1.down || fixedAge >= 1f)
+            {
+                fired = true;
+                float c = Mathf.Clamp01(fixedAge / 1f);
+                var ray = GetAimRay();
+                var rot = Util.QuaternionSafeLookRotation(ray.direction + Vector3.up * 0.12f);
+                if (CaptainKit.MiniGrenade)
+                    ProjectileManager.instance.FireProjectile(CaptainKit.MiniGrenade, ray.origin, rot, gameObject, damageStat * 3f, 300f, RollCrit(),
+                        DamageColorIndex.Default, null, Mathf.Lerp(18f, 65f, c));
+                outer.SetNextStateToMain();
+            }
+        }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+
+    // ---------------------------------------------------------------- Huntress
+    public static class HuntressKit
+    {
+        public static GameObject Missile, Photon;
+
+        public static void Register()
+        {
+            const string body = "RoR2/Base/Huntress/HuntressBody.prefab";
+            Kit.Reg(body, "special", "HuntressLessLethal", "Less Lethal Missile",
+                "Fire a very heavy missile that crashes into the ground, <style=cIsDamage>bouncing up to 3 times</style>. Each impact explodes for <style=cIsDamage>400% damage</style>.",
+                typeof(FireMissileState), 14f, "RoR2/Base/Huntress/HuntressBodyArrowRain.asset");
+            Kit.Reg(body, "utility", "HuntressVelocity", "Velocity",
+                "<style=cIsUtility>Become the arrow</style> and fly to where you aim, instantly. Cannot be hit while travelling.",
+                typeof(VelocityState), 10f, "RoR2/Base/Huntress/HuntressBodyBlink.asset", "Body", false);
+            Kit.Reg(body, "primary", "HuntressPhotonStar", "Photon Star",
+                "Fire a fast phase projectile that pierces for <style=cIsDamage>200% damage</style>. Fires slowly.",
+                typeof(PhotonStarState), 0.9f, "RoR2/Base/Commando/CommandoBodyFireFMJ.asset", "Weapon", true, false);
+
+            var src = Plugin.Load<GameObject>("RoR2/Base/Commando/CommandoGrenadeProjectile.prefab");
+            if (src)
+            {
+                Missile = PrefabAPI.InstantiateClone(src, "LessLethalMissile", true);
+                var ex = Missile.GetComponent<ProjectileImpactExplosion>();
+                if (ex) Object.DestroyImmediate(ex);
+                var simple = Missile.GetComponent<ProjectileSimple>();
+                if (simple) { simple.lifetime = 10f; simple.updateAfterFiring = false; simple.enableVelocityOverLifetime = false; }
+                var rb = Missile.GetComponent<Rigidbody>();
+                if (rb) { rb.useGravity = true; rb.collisionDetectionMode = CollisionDetectionMode.Continuous; }
+                var mat = new PhysicMaterial("MissileBounce") { bounciness = 0.65f, bounceCombine = PhysicMaterialCombine.Maximum, dynamicFriction = 0.4f, staticFriction = 0.4f };
+                foreach (var col in Missile.GetComponentsInChildren<Collider>()) col.sharedMaterial = mat;
+                var pc = Missile.GetComponent<ProjectileController>();
+                if (pc && pc.ghostPrefab)
+                {
+                    var g = PrefabAPI.InstantiateClone(pc.ghostPrefab, "LessLethalMissileGhost", false);
+                    g.transform.localScale *= 2f;
+                    pc.ghostPrefab = g;
+                }
+                Missile.AddComponent<MissileBounce>();
+                ContentAddition.AddProjectile(Missile);
+            }
+
+            var fmj = Plugin.Load<GameObject>("RoR2/Base/Commando/FMJRamping.prefab");
+            if (fmj)
+            {
+                Photon = PrefabAPI.InstantiateClone(fmj, "PhotonStar", true);
+                var s = Photon.GetComponent<ProjectileSimple>();
+                if (s) s.desiredForwardSpeed = 140f;
+                ContentAddition.AddProjectile(Photon);
+            }
+            SkillOps.Add("invuln", (o, a, b, f1, f2, t) =>
+            {
+                var cb = o.GetComponent<CharacterBody>();
+                if (cb) cb.AddTimedBuff(RoR2Content.Buffs.HiddenInvincibility, f1);
+            });
+        }
+    }
+
+    public class MissileBounce : MonoBehaviour
+    {
+        int n; float last;
+        void OnCollisionEnter(Collision c)
+        {
+            if (!NetworkServer.active || Time.time - last < 0.15f) return;
+            last = Time.time; n++;
+            var pc = GetComponent<ProjectileController>();
+            var pd = GetComponent<ProjectileDamage>();
+            var tf = GetComponent<TeamFilter>();
+            var pos = c.contactCount > 0 ? c.GetContact(0).point : transform.position;
+            new BlastAttack
+            {
+                attacker = pc ? pc.owner : null, inflictor = gameObject, teamIndex = tf ? tf.teamIndex : TeamIndex.None, position = pos,
+                radius = 9f, baseDamage = pd ? pd.damage : 10f, baseForce = 800f, crit = pd && pd.crit,
+                falloffModel = BlastAttack.FalloffModel.None, procCoefficient = 1f, attackerFiltering = AttackerFiltering.NeverHitSelf,
+                damageColorIndex = DamageColorIndex.Default
+            }.Fire();
+            Kit.Fx("RoR2/Base/Common/VFX/OmniExplosionVFXQuick.prefab", pos, 4f);
+            if (n >= 3) Destroy(gameObject);
+        }
+    }
+
+    public class FireMissileState : KState
+    {
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            StartAimMode(0.6f, false);
+            TryPlay(new[] { "Gesture, Override" }, new[] { "FireArrow", "FireSeekingArrow" }, 0.5f);
+            if (isAuthority && HuntressKit.Missile)
+            {
+                var ray = GetAimRay();
+                var rot = Util.QuaternionSafeLookRotation(ray.direction + Vector3.up * 0.12f);
+                ProjectileManager.instance.FireProjectile(HuntressKit.Missile, ray.origin, rot, gameObject, damageStat * 4f, 800f, RollCrit(),
+                    DamageColorIndex.Default, null, 55f);
+            }
+        }
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.5f) outer.SetNextStateToMain(); }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+
+    public class PhotonStarState : KState
+    {
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            StartAimMode(0.5f, false);
+            TryPlay(new[] { "Gesture, Override" }, new[] { "FireArrow", "FireSeekingArrow" }, 0.6f);
+            if (isAuthority && HuntressKit.Photon)
+            {
+                var ray = GetAimRay();
+                ProjectileManager.instance.FireProjectile(HuntressKit.Photon, ray.origin, Util.QuaternionSafeLookRotation(ray.direction), gameObject,
+                    damageStat * 2f, 300f, RollCrit());
+            }
+        }
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.6f) outer.SetNextStateToMain(); }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+
+    public class VelocityState : KState
+    {
+        const float Speed = 110f;
+        Vector3 dir; float dist; CharacterModel model; bool hid;
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            var ray = GetAimRay();
+            dir = ray.direction;
+            float d = 80f;
+            if (Physics.Raycast(ray, out var h, d, LayerIndex.world.mask | LayerIndex.entityPrecise.mask)) d = h.distance - 1f;
+            dist = Mathf.Max(3f, d);
+            var mt = GetModelTransform();
+            model = mt ? mt.GetComponent<CharacterModel>() : null;
+            if (model) { model.invisibilityCount++; hid = true; }
+            if (isAuthority) Op("invuln", Vector3.zero, Vector3.zero, dist / Speed + 0.5f);
+            Kit.Fx("RoR2/Base/Huntress/HuntressBlinkEffect.prefab", characterBody.corePosition, 1f, Util.QuaternionSafeLookRotation(dir));
+            if (characterMotor) characterMotor.Motor.ForceUnground();
+        }
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (!isAuthority) return;
+            if (characterMotor) characterMotor.velocity = dir * Speed;
+            if (characterDirection) characterDirection.forward = dir;
+            if (fixedAge >= dist / Speed)
+            {
+                if (characterMotor) characterMotor.velocity = dir * 12f;
+                Kit.Fx("RoR2/Base/Huntress/OmniImpactVFXHuntress.prefab", characterBody.corePosition, 2f);
+                outer.SetNextStateToMain();
+            }
+        }
+        public override void OnExit()
+        {
+            if (hid && model) model.invisibilityCount--;
+            base.OnExit();
+        }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Frozen;
+    }
+
+    // ---------------------------------------------------------------- Mercenary
+    public static class MercKit
+    {
+        public static void Register()
+        {
+            Kit.Reg("RoR2/Base/Merc/MercBody.prefab", "special", "MercPhantomBody", "Phantom Body",
+                "Send a phantom that <style=cIsUtility>dashes through the nearest enemy</style>, then again from where it ends up, and once more, " +
+                "slashing everything in its path for <style=cIsDamage>250% damage</style> each dash.",
+                typeof(PhantomBodyState), 12f, "RoR2/Base/Merc/MercBodyAssaulter.asset");
+            SkillOps.Add("phantom", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Phantom(o, a, b)));
+        }
+
+        static IEnumerator Phantom(GameObject owner, Vector3 pos, Vector3 dir)
+        {
+            var body = owner ? owner.GetComponent<CharacterBody>() : null;
+            if (!body) yield break;
+            var seen = new HashSet<HealthComponent>();
+            for (int i = 0; i < 3; i++)
+            {
+                HealthComponent nearest = null; float best = 45f;
+                foreach (var hc in Kit.Enemies(owner, pos, 45f))
+                {
+                    float d = Vector3.Distance(pos, hc.body.corePosition);
+                    if (d < best && d > 1f) { best = d; nearest = hc; }
+                }
+                Vector3 end = nearest ? nearest.body.corePosition + (nearest.body.corePosition - pos).normalized * 6f : pos + dir * 25f;
+                Vector3 seg = end - pos;
+                float len = seg.magnitude;
+                if (len < 0.1f) break;
+                Vector3 d2 = seg / len;
+                Kit.Fx("RoR2/Base/Merc/MercAssaulterEffect.prefab", pos, 1f, Util.QuaternionSafeLookRotation(d2));
+                var hit = new HashSet<HealthComponent>();
+                foreach (var h in Physics.SphereCastAll(pos, 2f, d2, len, LayerIndex.entityPrecise.mask, QueryTriggerInteraction.Collide))
+                {
+                    var hb = h.collider.GetComponent<HurtBox>();
+                    var hc = hb ? hb.healthComponent : null;
+                    if (!hc || !hc.alive || !hit.Add(hc)) continue;
+                    if (hc.body.teamComponent.teamIndex == body.teamComponent.teamIndex) continue;
+                    Kit.Hit(hc, owner, body.damage * 2.5f, d2 * 600f);
+                    Kit.Fx("RoR2/Base/Merc/OmniImpactVFXSlashMerc.prefab", hc.body.corePosition, 1f);
+                }
+                Kit.Fx("RoR2/Base/Merc/MercSwordSlash.prefab", Vector3.Lerp(pos, end, 0.5f), 2f, Util.QuaternionSafeLookRotation(d2));
+                dir = d2; pos = end;
+                yield return new WaitForSeconds(0.3f);
+            }
+        }
+    }
+
+    public class PhantomBodyState : KState
+    {
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            StartAimMode(0.5f, false);
+            if (isAuthority)
+            {
+                var ray = GetAimRay();
+                Op("phantom", characterBody.corePosition, ray.direction);
+            }
+        }
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.4f) outer.SetNextStateToMain(); }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+
+    // ---------------------------------------------------------------- Loader: Grappling Harpoon
+    public static class LoaderKit
+    {
+        public static Material Rope;
+
+        public static void Register()
+        {
+            Kit.Reg("RoR2/Base/Loader/LoaderBody.prefab", "secondary", "LoaderHarpoon", "Grappling Harpoon",
+                "Fire a harpoon that lodges in enemies and surfaces. <style=cIsUtility>Small enemies are dragged to you</style>; heavy enemies, bosses and surfaces " +
+                "<style=cIsUtility>weakly drag you</style> instead. <style=cIsDamage>Hold to detach all harpoons</style>, striking each lodged enemy for <style=cIsDamage>200% damage</style> per harpoon.",
+                typeof(FireHarpoonState), 4f, "RoR2/Base/Loader/FireHook.asset");
+            var g = Plugin.Load<GameObject>("RoR2/Base/Loader/LoaderHookGhost.prefab");
+            var lr = g ? g.GetComponentInChildren<LineRenderer>(true) : null;
+            Rope = lr ? lr.sharedMaterial : null;
+
+            SkillOps.Add("harpoonpull", (o, a, b, f1, f2, t) =>
+            {
+                var tb = t ? t.GetComponent<CharacterBody>() : null;
+                if (tb && tb.healthComponent) tb.healthComponent.TakeDamageForce(a * f1, true, false);
+            });
+            SkillOps.Add("harpoonhit", (o, a, b, f1, f2, t) =>
+            {
+                var tb = t ? t.GetComponent<CharacterBody>() : null;
+                var ob = o.GetComponent<CharacterBody>();
+                if (tb && ob) Kit.Hit(tb.healthComponent, o, ob.damage * 2f, a * 500f);
+            });
+        }
+    }
+
+    public class HarpoonLodge
+    {
+        public CharacterBody target; public Vector3 point; public bool pullsTarget; public LineRenderer line;
+    }
+
+    public class HarpoonManager : MonoBehaviour
+    {
+        public List<HarpoonLodge> lodges = new List<HarpoonLodge>();
+        CharacterBody body; float hold; float tick;
+
+        void Awake() { body = GetComponent<CharacterBody>(); }
+
+        public void Add(CharacterBody target, Vector3 point)
+        {
+            if (lodges.Count >= 6) Remove(lodges[0]);
+            var l = new HarpoonLodge { target = target, point = point, pullsTarget = target && !Kit.IsBoss(target) && GeoLockSkill.IsHeavy(target) == false };
+            var go = new GameObject("HarpoonRope");
+            l.line = go.AddComponent<LineRenderer>();
+            l.line.positionCount = 2; l.line.widthMultiplier = 0.12f; l.line.useWorldSpace = true;
+            if (LoaderKit.Rope) l.line.sharedMaterial = LoaderKit.Rope;
+            lodges.Add(l);
+        }
+
+        void Remove(HarpoonLodge l) { if (l.line) Destroy(l.line.gameObject); lodges.Remove(l); }
+
+        void Detach()
+        {
+            foreach (var l in new List<HarpoonLodge>(lodges))
+            {
+                if (l.target && l.target.healthComponent && l.target.healthComponent.alive)
+                    SkillOps.Send(gameObject, "harpoonhit", (l.target.corePosition - body.corePosition).normalized, Vector3.zero, 0f, 0f, l.target.gameObject);
+                Remove(l);
+            }
+        }
+
+        void FixedUpdate()
+        {
+            if (!body || !body.hasEffectiveAuthority) return;
+            var input = body.inputBank;
+            if (input && input.skill2.down) hold += Time.fixedDeltaTime; else hold = 0f;
+            if (lodges.Count > 0 && hold > 0.7f) { hold = 0f; Detach(); return; }
+            tick += Time.fixedDeltaTime;
+            var handT = body.modelLocator && body.modelLocator.modelTransform ? body.modelLocator.modelTransform : transform;
+            Vector3 hand = body.corePosition + Vector3.up * 0.3f;
+            foreach (var l in new List<HarpoonLodge>(lodges))
+            {
+                if (l.target && (!l.target.healthComponent || !l.target.healthComponent.alive)) { Remove(l); continue; }
+                Vector3 tp = l.target ? l.target.corePosition : l.point;
+                if (l.line) { l.line.SetPosition(0, hand); l.line.SetPosition(1, tp); }
+                Vector3 toLoader = body.corePosition - tp;
+                if (l.pullsTarget)
+                {
+                    if (tick >= 0.1f && l.target) SkillOps.Send(gameObject, "harpoonpull", toLoader.normalized, Vector3.zero, 900f, 0f, l.target.gameObject);
+                }
+                else if (body.characterMotor)
+                {
+                    Vector3 d = -toLoader.normalized;
+                    body.characterMotor.velocity += d * 30f * Time.fixedDeltaTime;
+                    if (d.y > 0.2f) body.characterMotor.Motor.ForceUnground();
+                }
+            }
+            if (tick >= 0.1f) tick = 0f;
+        }
+
+        void OnDestroy() { foreach (var l in lodges) if (l.line) Destroy(l.line.gameObject); }
+    }
+
+    public class FireHarpoonState : KState
+    {
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            StartAimMode(0.5f, false);
+            TryPlay(new[] { "Gesture, Override" }, new[] { "FireHook", "FireYankHook" }, 0.4f);
+            if (isAuthority)
+            {
+                var ray = GetAimRay();
+                if (Physics.Raycast(ray, out var h, 55f, LayerIndex.world.mask | LayerIndex.entityPrecise.mask))
+                {
+                    var hb = h.collider.GetComponent<HurtBox>();
+                    var tb = hb && hb.healthComponent ? hb.healthComponent.body : null;
+                    if (tb && tb.teamComponent.teamIndex == characterBody.teamComponent.teamIndex) tb = null;
+                    var mgr = gameObject.GetComponent<HarpoonManager>() ?? gameObject.AddComponent<HarpoonManager>();
+                    mgr.Add(tb, h.point);
+                    Kit.Fx("RoR2/Base/Loader/LoaderHookRopeEnd.prefab", h.point, 1f);
+                }
+            }
+        }
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.35f) outer.SetNextStateToMain(); }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+
+    // ---------------------------------------------------------------- MUL-T: OverClock
+    public static class ToolbotKit
+    {
+        public static void Register()
+        {
+            Kit.Reg("RoR2/Base/Toolbot/ToolbotBody.prefab", "special", "ToolbotOverClock", "OverClock",
+                "Ball up into box form and <style=cIsDamage>spin wildly for 5s</style>, sawing everything around you for <style=cIsDamage>110% damage</style> " +
+                "while both weapons rapidly fire off <style=cIsDamage>inaccurate shots</style> in every direction.",
+                typeof(OverClockState), 20f, "RoR2/Base/Toolbot/ToolbotBodyToolbotDash.asset", "Body");
+            SkillOps.Add("overclocksaw", (o, a, b, f1, f2, t) => Kit.Blast(o, a, 7f, 1.1f, 300f));
+        }
+    }
+
+    public class OverClockState : KState
+    {
+        const float Duration = 5f;
+        float nextShot, nextSaw, oldTurn;
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            TryPlay(new[] { "Body" }, new[] { "Dash", "ToBox" }, 0.2f);
+            if (characterDirection) { oldTurn = characterDirection.turnSpeed; characterDirection.turnSpeed = 5000f; }
+        }
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (characterDirection) characterDirection.forward = Quaternion.Euler(0f, 1100f * Time.fixedDeltaTime, 0f) * characterDirection.forward;
+            if (isAuthority)
+            {
+                nextSaw -= Time.fixedDeltaTime; nextShot -= Time.fixedDeltaTime;
+                if (nextSaw <= 0f) { nextSaw = 0.2f; Op("overclocksaw", characterBody.corePosition, Vector3.zero); Kit.Fx("RoR2/Base/Common/VFX/OmniImpactVFXSlash.prefab", characterBody.corePosition + Random.onUnitSphere * 3f, 1.5f); }
+                if (nextShot <= 0f)
+                {
+                    nextShot = 0.06f;
+                    var d = Random.onUnitSphere; d.y *= 0.3f;
+                    new BulletAttack
+                    {
+                        owner = gameObject, weapon = gameObject, origin = characterBody.corePosition, aimVector = d.normalized,
+                        damage = damageStat * 0.7f, force = 100f, procCoefficient = 0.6f, maxDistance = 45f, radius = 0.2f,
+                        isCrit = RollCrit(), falloffModel = BulletAttack.FalloffModel.None,
+                        tracerEffectPrefab = Plugin.Load<GameObject>("RoR2/Base/Commando/TracerCommandoDefault.prefab"),
+                        hitEffectPrefab = Plugin.Load<GameObject>("RoR2/Base/Commando/HitsparkCommando.prefab")
+                    }.Fire();
+                }
+                if (fixedAge >= Duration) outer.SetNextStateToMain();
+            }
+        }
+        public override void OnExit()
+        {
+            if (characterDirection && oldTurn > 0f) characterDirection.turnSpeed = oldTurn;
+            base.OnExit();
+        }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Pain;
+    }
+}
