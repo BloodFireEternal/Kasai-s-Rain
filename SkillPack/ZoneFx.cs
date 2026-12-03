@@ -27,10 +27,14 @@ namespace SkillPack
                 if (src) { var m = new Material(src); Tint(m, color); ring.sharedMaterial = m; }
                 ring.startColor = ring.endColor = color;
                 int mask = LayerIndex.world.mask;
+                // The real zone is a sphere around c: where it meets the ground the circle is smaller if c floats above it.
+                float h = 0f;
+                if (Physics.Raycast(c + Vector3.up * 0.5f, Vector3.down, out var gh, 60f, mask, QueryTriggerInteraction.Ignore)) h = Mathf.Max(0f, c.y - gh.point.y);
+                float rg = Mathf.Sqrt(Mathf.Max(0.25f, r * r - h * h));
                 for (int i = 0; i < 96; i++)
                 {
                     float a = i * Mathf.PI * 2f / 96f;
-                    var p = c + new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r);
+                    var p = c + new Vector3(Mathf.Cos(a) * rg, 0f, Mathf.Sin(a) * rg);
                     if (Physics.Raycast(p + Vector3.up * 10f, Vector3.down, out var h, 30f, mask, QueryTriggerInteraction.Ignore)) p = h.point;
                     ring.SetPosition(i, p + Vector3.up * 0.2f);
                 }
@@ -40,8 +44,13 @@ namespace SkillPack
                 if (sp)
                 {
                     sphere = Object.Instantiate(sp, c, Quaternion.identity);
-                    sphere.transform.localScale = Vector3.one * r;
+                    sphere.transform.localScale = Vector3.one;
                     foreach (var t in sphere.GetComponentsInChildren<TeamAreaIndicator>(true)) Object.Destroy(t);
+                    // size it by its real mesh bounds so its edge sits exactly at the zone radius
+                    float ext = 0f; bool any = false; Bounds bb = default;
+                    foreach (var rd0 in sphere.GetComponentsInChildren<Renderer>(true)) { if (!any) { bb = rd0.bounds; any = true; } else bb.Encapsulate(rd0.bounds); }
+                    if (any) ext = Mathf.Max(bb.extents.x, bb.extents.z);
+                    sphere.transform.localScale = Vector3.one * (ext > 0.01f ? r / ext : r);
                     if (sm) foreach (var rd in sphere.GetComponentsInChildren<Renderer>(true))
                     {
                         var ms = new Material[rd.sharedMaterials.Length];
