@@ -21,7 +21,7 @@ namespace SkillPack
         public const float ChargeTime = 4f, Range = 40f, Cooldown = 25f;
         public const float LockMin = 3f, LockMax = 5f, BossLock = 2f;
         public const float LargeNeeds = 0.5f, BossNeeds = 1f;       // charge fraction required
-        public const float DamageMin = 1.0f, DamageMax = 4.0f;       // 100% uncharged to 400% fully charged
+        public const float DamageMin = 8.0f, DamageMax = 16.0f;      // 800% uncharged to 1600% fully charged
 
         public static void Register()
         {
@@ -43,7 +43,7 @@ namespace SkillPack
             BuffVisuals.Init();
 
             Def = Plugin.MakeSkill("MageGeoLock", typeof(GeoLockState), "Weapon", Cooldown, "Geo-Lock",
-                "Hold to preview a zone, release to pop enemies in it up in a short hop and <style=cIsUtility>Geo-Lock</style> them for 3s: they cannot move, turn or use movement skills, and take <style=cIsDamage>100% damage</style>, up to <style=cIsDamage>400%</style> fully charged. " +
+                "Hold to preview a zone, release to pop enemies in it up in a short hop and <style=cIsUtility>Geo-Lock</style> them for 3s: they cannot move, turn or use movement skills, and take <style=cIsDamage>800% damage</style>, up to <style=cIsDamage>1600%</style> fully charged. " +
                 "A tap only catches light enemies. <style=cIsUtility>Charge for 4s</style> to catch heavy (non-boss) enemies too, " +
                 "enlarge the zone up to <style=cIsUtility>200% size</style> and extend the lock up to <style=cIsUtility>5s</style>.");
             Def.mustKeyPress = true;
