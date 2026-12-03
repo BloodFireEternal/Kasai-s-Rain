@@ -135,6 +135,11 @@ namespace SkillPack
                     if (!copies[i]) continue;
                     foreach (var prop in new[] { "_TintColor", "_Color", "_EmColor" })
                         if (copies[i].HasProperty(prop)) copies[i].SetColor(prop, XiOrange(copies[i].GetColor(prop)));
+                    XiColor.RemapTex(copies[i], XiOrange);
+                    if (copies[i].HasProperty("_Cull")) copies[i].SetFloat("_Cull", 0f);          // visible from inside and outside
+                    if (copies[i].HasProperty("_Boost")) copies[i].SetFloat("_Boost", Mathf.Max(2f, copies[i].GetFloat("_Boost")));
+                    if (copies[i].HasProperty("_AlphaBoost")) copies[i].SetFloat("_AlphaBoost", Mathf.Max(1.5f, copies[i].GetFloat("_AlphaBoost")));
+                    copies[i].renderQueue = 3100;
                 }
                 rend.sharedMaterials = copies;
                 r = meshR;

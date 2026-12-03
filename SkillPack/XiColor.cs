@@ -22,6 +22,15 @@ namespace SkillPack
             
         }
 
+        // Forces any colour (even near-white ice blues) to the Xi yellow, keeping brightness and alpha.
+        public static Color Yellow(Color c)
+        {
+            Color.RGBToHSV(c, out _, out _, out float v);
+            var o = Color.HSVToRGB(Hue, 0.95f - 0.35f * v * v, Mathf.Clamp01(v * 0.95f + 0.05f));
+            o.a = c.a;
+            return o;
+        }
+
         // Move a color's hue to yellow, keeping its brightness; greys stay grey.
         public static Color Shift(Color c)
         {
@@ -56,6 +65,33 @@ namespace SkillPack
         }
 
         // Recolor every material, particle and light under an object with an arbitrary colour function (materials are copied).
+        // Most RoR2 effects take their colour from a ramp texture (_RemapTex), not a tint, which is why tinting alone left the ice blue.
+        public static void RemapTex(Material m, System.Func<Color, Color> f)
+        {
+            foreach (var prop in new[] { "_RemapTex", "_MainTex" })
+            {
+                if (prop == "_MainTex" && !(m.shader && m.shader.name.Contains("Cloud"))) continue;
+                if (!m.HasProperty(prop)) continue;
+                var tex = m.GetTexture(prop);
+                if (!tex || tex.width > 512 || tex.height > 512) continue;
+                try
+                {
+                    var rt = RenderTexture.GetTemporary(tex.width, tex.height, 0, RenderTextureFormat.ARGB32);
+                    Graphics.Blit(tex, rt);
+                    var prev = RenderTexture.active; RenderTexture.active = rt;
+                    var copy = new Texture2D(tex.width, tex.height, TextureFormat.RGBA32, false);
+                    copy.ReadPixels(new Rect(0, 0, tex.width, tex.height), 0, 0);
+                    RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+                    var px = copy.GetPixels();
+                    for (int i = 0; i < px.Length; i++) { float a = px[i].a; var c = f(px[i]); c.a = a; px[i] = c; }
+                    copy.SetPixels(px); copy.Apply();
+                    copy.wrapMode = tex.wrapMode; copy.filterMode = tex.filterMode;
+                    m.SetTexture(prop, copy);
+                }
+                catch (System.Exception e) { Plugin.Log.LogWarning("Ramp recolor: " + e.Message); }
+            }
+        }
+
         public static void RecolorObject(GameObject go, System.Func<Color, Color> f)
         {
             foreach (var r in go.GetComponentsInChildren<Renderer>(true))
@@ -68,6 +104,7 @@ namespace SkillPack
                     copies[i] = new Material(m);
                     foreach (var prop in new[] { "_TintColor", "_Color", "_EmColor" })
                         if (copies[i].HasProperty(prop)) copies[i].SetColor(prop, f(copies[i].GetColor(prop)));
+                    RemapTex(copies[i], f);
                 }
                 r.sharedMaterials = copies;
             }

@@ -19,7 +19,7 @@ namespace SkillPack
                     var go = Object.Instantiate(src, t);
                     go.transform.localPosition = Vector3.zero;
                     go.transform.localScale = Vector3.one * scale;
-                    XiColor.RecolorObject(go, c => XiColor.Shift(c));
+                    XiColor.RecolorObject(go, XiColor.Yellow);
                     Object.Destroy(go, 2f);
                 }
                 catch (System.Exception e) { Plugin.Log.LogWarning("Ice Wall hand fx: " + e.Message); }
@@ -35,7 +35,7 @@ namespace SkillPack
                 var go = Object.Instantiate(src, parent);
                 go.transform.localPosition = Vector3.zero;
                 go.transform.localScale = Vector3.one * scale;
-                XiColor.RecolorObject(go, c => XiColor.Shift(c));
+                XiColor.RecolorObject(go, XiColor.Yellow);
                 return go;
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("Xi cast fx: " + e.Message); return null; }
