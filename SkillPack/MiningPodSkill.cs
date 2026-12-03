@@ -141,7 +141,17 @@ namespace SkillPack
             {
                 var fx = Plugin.StaticOf<GameObject>("EntityStates.CaptainSupplyDrop.HitGroundState", "effectPrefab")
                          ?? Plugin.Load<GameObject>("RoR2/Base/Common/VFX/OmniExplosionVFX.prefab");
-                if (fx) EffectManager.SpawnEffect(fx, new EffectData { origin = spawned.transform.position, scale = 0.7f }, true);   // dig-up burst
+                var pos = spawned.transform.position;
+                if (fx) EffectManager.SpawnEffect(fx, new EffectData { origin = pos, scale = 0.45f }, true);   // dig-up burst
+                // Light dust puff plus a very weak local shake.
+                var dust = Plugin.Load<GameObject>("RoR2/Base/Common/VFX/GenericLargeFootstepDust.prefab")
+                           ?? Plugin.Load<GameObject>("RoR2/Base/Common/VFX/GenericFootstepDust.prefab");
+                if (dust) EffectManager.SpawnEffect(dust, new EffectData { origin = pos, scale = 1.2f }, true);
+                try
+                {
+                    ShakeEmitter.CreateSimpleShakeEmitter(pos, new Wave { amplitude = 0.12f, frequency = 14f, cycleOffset = 0f }, 0.25f, 18f, true);
+                }
+                catch (System.Exception ex) { Plugin.Log.LogWarning("Mining Beacon shake: " + ex.Message); }
             }
             Plugin.Log.LogInfo("Mining Beacon chest " + card.name + " spawned=" + (spawned != null));
             return spawned;

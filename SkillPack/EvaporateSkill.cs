@@ -71,8 +71,15 @@ namespace SkillPack
 
         static void KeepSkillPrefix(EntityStates.VoidSurvivor.CorruptMode.CorruptMode __instance)
         {
-            var sl = __instance.skillLocator;
-            if (sl && sl.primary && sl.primary.baseSkill == Def) __instance.primaryOverrideSkillDef = Def;
+            try
+            {
+                var sl = ((EntityStates.EntityState)__instance).outer.GetComponent<SkillLocator>();
+                if (!sl || !sl.primary || sl.primary.baseSkill != Def) return;
+                const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+                var f = typeof(EntityStates.VoidSurvivor.CorruptMode.CorruptMode).GetField("primaryOverrideSkillDef", F);
+                if (f != null) f.SetValue(__instance, Def);
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Evaporate keep skill: " + e.Message); }
         }
 
         public static float Charge01(float t) => Mathf.Clamp01(t / ChargeTime);
@@ -146,8 +153,6 @@ namespace SkillPack
         bool fired, corrupted;
         VoidSurvivorController vsc;
         GameObject chargeFx, beamObject;
-        LineRenderer line;
-        Material lineMat;
         float fireTime, startWidth, endWidth;
         Vector3 beamStart, beamEnd;
 
@@ -196,6 +201,15 @@ namespace SkillPack
                     chargeFx = Object.Instantiate(cfx, m ? m : gameObject.transform);
                     chargeFx.transform.localPosition = Vector3.zero;
                     chargeFx.transform.localRotation = Quaternion.identity;
+                    foreach (var d in chargeFx.GetComponentsInChildren<DestroyOnTimer>(true)) Object.Destroy(d);
+                    foreach (var ec in chargeFx.GetComponentsInChildren<EffectComponent>(true)) Object.Destroy(ec);
+                    foreach (var ps in chargeFx.GetComponentsInChildren<ParticleSystem>(true))
+                    {
+                        var mn = ps.main; mn.loop = true; mn.playOnAwake = true; ps.Play(true);
+                        Plugin.Log.LogInfo("Evaporate charge ps " + ps.name + " world=" + (mn.simulationSpace == ParticleSystemSimulationSpace.World));
+                    }
+                    foreach (var r in chargeFx.GetComponentsInChildren<Renderer>(true)) r.enabled = true;
+                    chargeFx.SetActive(true);
                     Plugin.Log.LogInfo("Evaporate charge effect on " + (m ? m.name : "body (no muzzle found)"));
                 }
             }
@@ -245,21 +259,35 @@ namespace SkillPack
             var mf = Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamMuzzleflash.prefab");
             if (mf) EffectManager.SimpleMuzzleFlash(mf, gameObject, "MuzzleHandBeam", false);
 
-            beamObject = new GameObject("EvaporateBeam");
-            line = beamObject.AddComponent<LineRenderer>();
-            line.positionCount = 2; line.useWorldSpace = true;
-            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            var src = Plugin.Load<Material>("RoR2/DLC1/VoidSurvivor/matVoidSurvivorBeamCorrupted.mat");
-            if (src)
+            try
             {
-                lineMat = new Material(src);
-                foreach (var p in new[] { "_TintColor", "_Color" }) if (lineMat.HasProperty(p)) lineMat.SetColor(p, EvaporateSkill.Light(lineMat.GetColor(p)));
-                line.sharedMaterial = lineMat;
+                var tr = Plugin.Load<GameObject>(corrupted ? "RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamCorrupt.prefab" : "RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamTracer.prefab")
+                         ?? Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamTracer.prefab");
+                if (tr)
+                {
+                    float w = Mathf.Lerp(EvaporateSkill.BaseRadius, EvaporateSkill.MaxRadius, charge) * mult;
+                    beamObject = Object.Instantiate(tr, beamStart, Quaternion.LookRotation((beamEnd - beamStart).normalized));
+                    foreach (var tc in beamObject.GetComponentsInChildren<Tracer>(true)) { tc.startTransform = null; tc.transform.position = beamStart; }
+                    foreach (var ec in beamObject.GetComponentsInChildren<EffectComponent>(true)) Object.Destroy(ec);
+                    foreach (var lr in beamObject.GetComponentsInChildren<LineRenderer>(true))
+                    {
+                        lr.useWorldSpace = true; lr.positionCount = 2;
+                        lr.SetPosition(0, beamStart); lr.SetPosition(1, beamEnd);
+                        lr.widthMultiplier = w * 0.6f;
+                        lr.textureMode = LineTextureMode.Tile;
+                        foreach (var m2 in lr.materials)
+                            foreach (var pn in new[] { "_TintColor", "_Color" }) if (m2.HasProperty(pn)) m2.SetColor(pn, EvaporateSkill.Light(m2.GetColor(pn)));
+                    }
+                    XiColor.RecolorObject(beamObject, EvaporateSkill.Light);
+                    foreach (var d in beamObject.GetComponentsInChildren<DestroyOnTimer>(true)) Destroy2(d);
+                    startWidth = w * 0.6f; endWidth = startWidth;
+                    Plugin.Log.LogInfo("Evaporate beam tracer spawned, lines=" + beamObject.GetComponentsInChildren<LineRenderer>(true).Length);
+                }
             }
-            line.startColor = line.endColor = EvaporateSkill.Light(Color.white);
-            line.SetPosition(0, beamStart); line.SetPosition(1, beamEnd);
-            line.widthMultiplier = startWidth;
+            catch (System.Exception ex) { Plugin.Log.LogWarning("Evaporate beam: " + ex.Message); }
         }
+
+        static void Destroy2(Component c) { Object.Destroy(c); }
 
         public override void FixedUpdate()
         {
@@ -273,13 +301,12 @@ namespace SkillPack
                 return;
             }
             float t = fixedAge - fireTime;
-            if (line)
+            if (beamObject)
             {
-                // Shrink from the swollen size to normal, then thin out.
                 float k = Mathf.Clamp01(t / 0.3f);
                 float fade = Mathf.Clamp01(1f - (t - 0.15f) / (EvaporateSkill.Recovery - 0.15f));
-                line.widthMultiplier = Mathf.Lerp(startWidth, endWidth, k) * fade;
-                line.SetPosition(0, beamStart);
+                float wdt = Mathf.Lerp(startWidth, endWidth, k) * fade;
+                foreach (var lr in beamObject.GetComponentsInChildren<LineRenderer>(true)) { lr.widthMultiplier = wdt; lr.SetPosition(0, beamStart); }
             }
             if (isAuthority && t >= EvaporateSkill.Recovery) outer.SetNextStateToMain();
         }
