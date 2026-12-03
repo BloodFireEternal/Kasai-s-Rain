@@ -581,7 +581,13 @@ namespace SkillPack
                 var tb = t ? t.GetComponent<CharacterBody>() : null;
                 if (!tb) return;
                 Vector3 v = a.normalized * f1;
-                if (tb.characterMotor) { tb.characterMotor.velocity = v; tb.characterMotor.Motor.ForceUnground(); }
+                if (f1 <= 0.01f)
+                {
+                    // arrived: stop dead like the gauntlet does, keep gravity
+                    if (tb.characterMotor) { var cv = tb.characterMotor.velocity; tb.characterMotor.velocity = new Vector3(0f, Mathf.Min(cv.y, 0f), 0f); }
+                    return;
+                }
+                if (tb.characterMotor) { tb.characterMotor.velocity = v; if (v.y > 1f) tb.characterMotor.Motor.ForceUnground(); }
                 else if (tb.rigidbody) tb.rigidbody.velocity = v;
             });
             SkillOps.Add("harpoonhit", (o, a, b, f1, f2, t) =>
@@ -747,13 +753,23 @@ namespace SkillPack
                 Vector3 toLoader = body.corePosition - tp;
                 if (l.pullsTarget)
                 {
-                    if (tick >= 0.05f && l.target) SkillOps.Send(gameObject, "harpoonpull", toLoader.normalized, Vector3.zero, 900f, 0f, l.target.gameObject);
+                    // like the gauntlet: reel the target in at a steady speed, and let it settle in front of her instead of overshooting
+                    if (tick >= 0.05f && l.target)
+                    {
+                        float dist = toLoader.magnitude;
+                        float spd = dist < 4f ? 0f : Mathf.Min(55f, 12f + dist * 1.5f);
+                        SkillOps.Send(gameObject, "harpoonpull", toLoader.normalized, Vector3.zero, spd, 0f, l.target.gameObject);
+                    }
                 }
                 else if (body.characterMotor)
                 {
-                    Vector3 d = -toLoader.normalized;
-                    body.characterMotor.velocity = Vector3.MoveTowards(body.characterMotor.velocity, d * 32f, 140f * Time.fixedDeltaTime);
-                    if (d.y > 0.2f) body.characterMotor.Motor.ForceUnground();
+                    float dist = toLoader.magnitude;
+                    if (dist > 4f)
+                    {
+                        Vector3 d = -toLoader.normalized;
+                        body.characterMotor.velocity = Vector3.MoveTowards(body.characterMotor.velocity, d * Mathf.Min(32f, 8f + dist), 140f * Time.fixedDeltaTime);
+                        if (d.y > 0.2f) body.characterMotor.Motor.ForceUnground();
+                    }
                 }
             }
             if (tick >= 0.05f) tick = 0f;
