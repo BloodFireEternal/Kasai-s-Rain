@@ -488,7 +488,7 @@ namespace SkillPack
             var stock = Plugin.Load<SkillDef>("RoR2/Base/Croco/Skills.Croco.CloyingBreath.asset");
             if (!body || !stock) { Plugin.Log.LogError("Spew: Croco body or Cloying Breath not found."); return; }
             var def = Object.Instantiate(stock);
-            def.name = "CrocoSpew"; def.skillName = "CrocoSpew";
+            ((Object)def).name = "CrocoSpew"; def.skillName = "CrocoSpew";
             def.skillNameToken = "SKILLPACK_CROCOSPEW_NAME"; def.skillDescriptionToken = "SKILLPACK_CROCOSPEW_DESC";
             LanguageAPI.Add(def.skillNameToken, "Spew");
             LanguageAPI.Add(def.skillDescriptionToken, "<style=cIsDamage>Hold</style> to spew a stream of poison from your mouth, <style=cIsDamage>poisoning</style> everything it hits.");
