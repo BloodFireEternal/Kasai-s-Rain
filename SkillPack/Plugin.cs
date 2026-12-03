@@ -10,7 +10,7 @@ namespace SkillPack
 {
     [BepInDependency(R2API.R2API.PluginGUID)]
     [BepInDependency(R2API.RecalculateStatsAPI.PluginGUID)]
-    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.6.37")]
+    [BepInPlugin("com.bloodfireeternal.skillpack", "SkillPack", "0.6.38")]
     public class Plugin : BaseUnityPlugin
     {
         public static Plugin Instance;
@@ -50,6 +50,7 @@ namespace SkillPack
             Kit.Try("Photon Barrier", PhotonBarrierKit.Register);
             Kit.Try("Void Fiend skills", VoidKit.Register);
             Kit.Try("Burst Fire", CommandoKit.Register);
+            Kit.Try("Railgunner XQR", RailgunnerKit.Register);
             Icons2.Run();
         }
 
