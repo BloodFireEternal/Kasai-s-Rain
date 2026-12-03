@@ -16,6 +16,7 @@ jobs:
           RORDLL=$(find ~/.nuget/packages/riskofrain2.gamelibs -name RoR2.dll | head -1)
           LIBDIR=$(dirname $(dirname $RORDLL))
           R2=$(find ~/.nuget/packages -iname 'r2api.*' -maxdepth 1 -type d | head -20)
+          mkdir -p api
           dotnet run --project tools/ApiDump -c Release -- ~/.nuget/packages "$PWD/api/GameAPI.txt"
       - uses: actions/upload-artifact@v4
         with: { name: SkillPack, path: SkillPack/bin/Release/netstandard2.1/KasaisRainSkillPack.dll }
