@@ -337,6 +337,21 @@ namespace SkillPack
             var ob = owner ? owner.GetComponent<CharacterBody>() : null;
             var team = ob && ob.teamComponent ? ob.teamComponent.teamIndex : TeamIndex.Player;
             var zone = new ZoneVisual(c, R, Orange);
+            // Polar-style field: the stock Polar Field Device sphere material, shifted to orange.
+            GameObject orb = null;
+            try
+            {
+                var mat = Plugin.Load<Material>("RoR2/DLC1/Railgunner/matRailgunSphere.mat") ?? Plugin.Load<Material>("RoR2/DLC1/Railgunner/matRailgunLightSphere.mat");
+                orb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                Object.Destroy(orb.GetComponent<Collider>());
+                orb.transform.position = c + Vector3.up * 1f;
+                orb.transform.localScale = Vector3.one * R * 2f;
+                var rd = orb.GetComponent<Renderer>();
+                rd.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (mat) { rd.sharedMaterial = new Material(mat); XiColor.RecolorObject(orb, x => IconKit.Hue(x, 0.07f, 1.4f)); }
+                else { rd.material.color = new Color(1f, 0.5f, 0.1f, 0.3f); }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Solar orb: " + e.Message); }
             float t = 0f;
             while (t < 12f)
             {
@@ -350,6 +365,7 @@ namespace SkillPack
                 yield return new WaitForSeconds(0.25f);
             }
             zone.Destroy();
+            if (orb) Object.Destroy(orb);
         }
     }
 
