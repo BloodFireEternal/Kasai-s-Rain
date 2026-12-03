@@ -174,6 +174,7 @@ namespace SkillPack
                 var body = tc.body;
                 if (!body || !body.healthComponent || !body.healthComponent.alive) continue;
                 if ((body.corePosition - transform.position).magnitude > LaunchPylonSkill.PadRadius) continue;
+                if (Vector3.Dot(body.footPosition - transform.position, facing) < -0.2f) continue;   // only the launching (underside) face bounces and shocks
                 if (lastLaunch.TryGetValue(body, out float t) && Time.time - t < LaunchPylonSkill.PerBodyDelay) continue;
                 lastLaunch[body] = Time.time;
                 Launch(body);
@@ -194,6 +195,21 @@ namespace SkillPack
 
             if (impactEffect)
                 EffectManager.SpawnEffect(impactEffect, new EffectData { origin = body.footPosition, scale = 2f }, true);
+            Shock(body);
+        }
+
+        // Each bounce also shocks every enemy near the pylon once: not major damage, but enough to notice.
+        void Shock(CharacterBody bouncer)
+        {
+            var ownerGo = pc ? pc.owner : null;
+            var ownerBody = ownerGo ? ownerGo.GetComponent<CharacterBody>() : bouncer;
+            if (!ownerBody) return;
+            foreach (var hc in Kit.Enemies(ownerGo ? ownerGo : bouncer.gameObject, transform.position, 20f))
+            {
+                Kit.Hit(hc, ownerGo ? ownerGo : bouncer.gameObject, ownerBody.damage * 2.5f, Vector3.zero, DamageType.Shock5s, 0.5f);
+                if (impactEffect && hc && hc.body)
+                    EffectManager.SpawnEffect(impactEffect, new EffectData { origin = hc.body.corePosition, scale = 1f }, true);
+            }
         }
     }
 }
