@@ -205,7 +205,7 @@ namespace SkillPack
         SpawnCard current;
         float sendTimer;
 
-        protected override bool shouldShowEnergy => true;   // the beacon's own bar, as every other beacon uses
+        public override bool shouldShowEnergy => true;   // the beacon's own bar, as every other beacon uses
 
         public override void OnEnter()
         {
