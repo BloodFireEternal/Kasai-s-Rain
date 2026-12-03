@@ -530,8 +530,12 @@ namespace SkillPack
 
             SkillOps.Add("harpoonpull", (o, a, b, f1, f2, t) =>
             {
+                // Same idea as Loader's gauntlet hook: light targets are yanked straight to her at speed.
                 var tb = t ? t.GetComponent<CharacterBody>() : null;
-                if (tb && tb.healthComponent) tb.healthComponent.TakeDamageForce(a * f1, true, false);
+                if (!tb) return;
+                Vector3 v = a.normalized * f1;
+                if (tb.characterMotor) { tb.characterMotor.velocity = v; tb.characterMotor.Motor.ForceUnground(); }
+                else if (tb.rigidbody) tb.rigidbody.velocity = v;
             });
             SkillOps.Add("harpoonhit", (o, a, b, f1, f2, t) =>
             {
@@ -650,13 +654,20 @@ namespace SkillPack
         public void Add(CharacterBody target, Vector3 point, GameObject head = null)
         {
             if (lodges.Count >= 3) Explode(lodges[0]);
-            var l = new HarpoonLodge { head = head, target = target, point = point, pullsTarget = target && !Kit.IsBoss(target) && GeoLockSkill.IsHeavy(target) == false };
+            var l = new HarpoonLodge { head = head, target = target, point = point, pullsTarget = target && !Kit.IsBoss(target) && TargetMass(target) < OwnerMass(body) };
             var go = new GameObject("HarpoonRope");
             l.line = go.AddComponent<LineRenderer>();
             l.line.positionCount = 2; l.line.widthMultiplier = 0.12f; l.line.useWorldSpace = true;
             if (LoaderKit.Rope) l.line.sharedMaterial = LoaderKit.Rope;
             lodges.Add(l);
         }
+
+        static float TargetMass(CharacterBody t)
+        {
+            if (t.characterMotor) return t.characterMotor.mass;
+            return t.rigidbody ? t.rigidbody.mass : 0f;
+        }
+        static float OwnerMass(CharacterBody b) => b && b.characterMotor ? b.characterMotor.mass : 300f;
 
         void Remove(HarpoonLodge l) { if (l.head) Destroy(l.head); if (l.line) Destroy(l.line.gameObject); lodges.Remove(l); }
 
@@ -689,16 +700,16 @@ namespace SkillPack
                 Vector3 toLoader = body.corePosition - tp;
                 if (l.pullsTarget)
                 {
-                    if (tick >= 0.1f && l.target) SkillOps.Send(gameObject, "harpoonpull", toLoader.normalized, Vector3.zero, 900f, 0f, l.target.gameObject);
+                    if (tick >= 0.05f && l.target) SkillOps.Send(gameObject, "harpoonpull", toLoader.normalized, Vector3.zero, 900f, 0f, l.target.gameObject);
                 }
                 else if (body.characterMotor)
                 {
                     Vector3 d = -toLoader.normalized;
-                    body.characterMotor.velocity += d * 30f * Time.fixedDeltaTime;
+                    body.characterMotor.velocity = Vector3.MoveTowards(body.characterMotor.velocity, d * 32f, 140f * Time.fixedDeltaTime);
                     if (d.y > 0.2f) body.characterMotor.Motor.ForceUnground();
                 }
             }
-            if (tick >= 0.1f) tick = 0f;
+            if (tick >= 0.05f) tick = 0f;
         }
 
         void OnDestroy() { foreach (var l in lodges) if (l.line) Destroy(l.line.gameObject); }
