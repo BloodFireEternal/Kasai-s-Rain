@@ -185,11 +185,14 @@ namespace SkillPack
     {
         const int Max = 16; const float Per = 0.25f;
         int shots; bool released; float fireTime;
-        public override void OnEnter() { base.OnEnter(); StartAimMode(5f, false); }
+        ScatterAmmoHud hud;
+        public override void OnEnter() { base.OnEnter(); StartAimMode(5f, false); if (isAuthority) hud = ScatterAmmoHud.Create(Max); }
+        public override void OnExit() { if (hud) hud.Kill(); base.OnExit(); }
         public override void FixedUpdate()
         {
             base.FixedUpdate();
             if (!isAuthority) return;
+            if (hud) hud.Set(shots);
             if (!released)
             {
                 StartAimMode(1f, false);
@@ -566,5 +569,48 @@ namespace SkillPack
         }
 
         static bool NetworkServerActive() => UnityEngine.Networking.NetworkServer.active;
+    }
+}
+
+namespace SkillPack
+{
+    // Ammo divits either side of the reticle: one per charged Scatter Round shot (8 per side).
+    public class ScatterAmmoHud : MonoBehaviour
+    {
+        UnityEngine.UI.Image[] ticks;
+        int shown = -1;
+        static readonly Color On = new Color(1f, 0.6f, 0.12f, 0.95f), Off = new Color(1f, 1f, 1f, 0.22f);
+
+        public static ScatterAmmoHud Create(int n)
+        {
+            var go = new GameObject("ScatterAmmoHud");
+            var cv = go.AddComponent<Canvas>();
+            cv.renderMode = RenderMode.ScreenSpaceOverlay; cv.sortingOrder = 50;
+            var hud = go.AddComponent<ScatterAmmoHud>();
+            hud.ticks = new UnityEngine.UI.Image[n];
+            for (int i = 0; i < n; i++)
+            {
+                int side = i % 2 == 0 ? -1 : 1, idx = i / 2;   // alternate sides, filling outward from the reticle
+                var t = new GameObject("tick" + i);
+                t.transform.SetParent(go.transform, false);
+                var img = t.AddComponent<UnityEngine.UI.Image>();
+                var rt = img.rectTransform;
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(4f, 20f);
+                rt.anchoredPosition = new Vector2(side * (46f + idx * 9f), 0f);
+                img.color = Off;
+                hud.ticks[i] = img;
+            }
+            return hud;
+        }
+
+        public void Set(int n)
+        {
+            if (n == shown) return;
+            shown = n;
+            for (int i = 0; i < ticks.Length; i++) ticks[i].color = i < n ? On : Off;
+        }
+
+        public void Kill() { Destroy(gameObject); }
     }
 }
