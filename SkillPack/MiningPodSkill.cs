@@ -46,7 +46,7 @@ namespace SkillPack
                 "Beacon: Mining Beacon",
                 "Call down a silver beacon that <style=cIsUtility>digs up 2 chests</style>, one after the other, at normal price. " +
                 "Digging <style=cIsDamage>slows with every nearby enemy</style>.");
-            Def.icon = XiColor.RecolorSprite(Plugin.IconOf("RoR2/Base/Captain/CallSupplyDropHacking.asset") ?? template.icon, Silver);   // the Hacking Beacon icon in silver
+            Def.icon = EvaporateSkill.EmbeddedIcon("MiningBeacon.png") ?? XiColor.RecolorSprite(Plugin.IconOf("RoR2/Base/Captain/CallSupplyDropHacking.asset") ?? template.icon, Silver);   // the supplied icon
             Def.isCombatSkill = false;
             foreach (var gs in slots) Plugin.AddVariant(captain, gs, Def);
 

@@ -53,7 +53,7 @@ namespace SkillPack
         }
 
         // The icon the user supplied, embedded in the DLL.
-        static Sprite EmbeddedIcon(string name)
+        public static Sprite EmbeddedIcon(string name)
         {
             try
             {

@@ -17,5 +17,6 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Icons\Evaporate.png" LogicalName="Evaporate.png" />
+    <EmbeddedResource Include="Icons\MiningBeacon.png" LogicalName="MiningBeacon.png" />
   </ItemGroup>
 </Project>
