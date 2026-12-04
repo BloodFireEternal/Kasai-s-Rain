@@ -21,7 +21,12 @@ namespace SkillPack
             var def = Kit.Reg("RoR2/Base/Engi/EngiBody.prefab", "special", "EngiSilo", "Silo",
                 "Place a <style=cIsUtility>stationary silo</style> for 30s. It cannot move and does nothing but <style=cIsDamage>fire homing rockets</style> for <style=cIsDamage>200% damage</style> at enemies within 45m. Up to 2 silos at once.",
                 typeof(SiloState), 24f, "RoR2/Base/Engi/EngiBodyPlaceWalkerTurret.asset", "Weapon", false, true);
-            Kit.Try("Silo icon", () => { if (def != null && def.icon) def.icon = IconKit.Map(def.icon, PurpleGreen); });
+            Kit.Try("Silo icon", () =>
+            {
+                if (def == null) return;
+                var own = EvaporateSkill.EmbeddedIcon("Silo.png");
+                if (own) def.icon = own; else if (def.icon) def.icon = IconKit.Map(def.icon, PurpleGreen);
+            });
             SkillOps.Add("silo", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Run(o, a, b)));
         }
 
