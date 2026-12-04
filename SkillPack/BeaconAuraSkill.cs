@@ -121,7 +121,7 @@ namespace SkillPack
                     foreach (var a in allies) if (a.inventory) a.inventory.DeductActiveEquipmentCooldown(0.8f * dt);
                     if (tick <= 0f) { tick = 8f; foreach (var a in allies) if (a.skillLocator) a.skillLocator.ApplyAmmoPack(); }
                     break;
-                case 4: // Mining: every 0.5s dig: 5% chest, 35% pod (gold + exp), 50% gold, 10% nothing
+                case 4: // Mining: every 0.5s dig: 5% chest, 35% barrel, 50% gold, 10% nothing
                     if (tick <= 0f)
                     {
                         tick = 0.5f;
@@ -138,13 +138,11 @@ namespace SkillPack
                         }
                         else if (roll < 0.40f)
                         {
+                            var barrel = Plugin.Load<SpawnCard>("RoR2/Base/Barrel1/iscBarrel1.asset");
+                            if (barrel && DirectorCore.instance)
+                                DirectorCore.instance.TrySpawnObject(new DirectorSpawnRequest(barrel, new DirectorPlacementRule { placementMode = DirectorPlacementRule.PlacementMode.Direct, position = spot },
+                                    RoR2Application.rng));
                             Kit.Fx("RoR2/Base/Common/VFX/OmniExplosionVFXQuick.prefab", spot, 0.7f);
-                            foreach (var a in allies)
-                                if (a.master && a.isPlayerControlled)
-                                {
-                                    a.master.GiveMoney((uint)Mathf.Max(1, Run.instance.GetDifficultyScaledCost(5)));
-                                    ExperienceManager.instance.AwardExperience(spot, a, (ulong)Mathf.Max(1f, 12f * Run.instance.difficultyCoefficient));
-                                }
                         }
                         else if (roll < 0.90f)
                         {
