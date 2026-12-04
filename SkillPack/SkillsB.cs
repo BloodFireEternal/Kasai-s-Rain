@@ -487,12 +487,20 @@ namespace SkillPack
     }
 
     // ---------------------------------------------------------------- Engineer: Sound Wave Projector
+    public static class SoundKit { public static BuffDef Slow; }
+
     public static class SoundWaveKit
     {
         public static void Register()
         {
+            // a 10% slow that adds onto every other slow
+            SoundKit.Slow = Kit.NewBuff("SkillPackSoundSlow", new Color(0.5f, 1f, 0.7f), true, false);
+            R2API.RecalculateStatsAPI.GetStatCoefficients += (body, args) =>
+            {
+                if (body && SoundKit.Slow && body.HasBuff(SoundKit.Slow)) args.moveSpeedReductionMultAdd += 0.10f;
+            };
             Kit.Reg("RoR2/Base/Engi/EngiBody.prefab", "primary", "EngiSoundWave", "Sound Wave Projector",
-                "Fire sound waves from both shoulder cannons, hitting enemies in a long cone in front of each <style=cIsDamage>4 times for 35% damage</style>, <style=cIsUtility>heavily slowing</style> them and giving them a light push. Bosses cannot be pushed.",
+                "Fire sound waves from both shoulder cannons, hitting enemies in a long cone in front of each <style=cIsDamage>4 times for 35% damage</style>, <style=cIsUtility>slowing them by 10%</style> (stacks with other slows). No push.",
                 typeof(SoundWaveState), 0.5f, "RoR2/Base/Engi/EngiBodyFireGrenade.asset", "Weapon", true, false);
             SkillOps.Add("soundwave", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Wave(o, a, b)));
         }
@@ -507,8 +515,8 @@ namespace SkillPack
                 {
                     var v = hc.body.corePosition - origin;
                     if (v.magnitude > 24f || Vector3.Angle(dir, v) > 40f) continue;
-                    Kit.Hit(hc, owner, body.damage * 0.35f, Kit.IsBoss(hc.body) ? Vector3.zero : dir * 350f, DamageType.Generic, 0.3f);
-                    hc.body.AddTimedBuff(RoR2Content.Buffs.Slow80, 1.2f);
+                    Kit.Hit(hc, owner, body.damage * 0.35f, Vector3.zero, DamageType.Generic, 0.3f);
+                    hc.body.AddTimedBuff(SoundKit.Slow, 1.2f);
                 }
                 yield return new WaitForSeconds(0.1f);
             }

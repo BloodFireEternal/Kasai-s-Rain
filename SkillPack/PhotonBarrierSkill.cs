@@ -126,7 +126,7 @@ namespace SkillPack
             if (!body) yield break;
             fwd.y = 0f; if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward; fwd.Normalize();
             var rot = Quaternion.LookRotation(fwd);
-            Vector3 center = basePos + Vector3.up * (Height * 0.5f);
+            Vector3 center = basePos + Vector3.up * 0.3f;   // the wall is centred right in front of the device, at its height
 
             // device + barrier visuals borrowed from the Engineer's bubble
             GameObject root = new GameObject("PhotonBarrier");
@@ -168,7 +168,7 @@ namespace SkillPack
                 }
                 rect = new GameObject("PhotonRect");
                 rect.transform.SetParent(root.transform, false);
-                rect.transform.localPosition = new Vector3(0f, Height * 0.5f, 0f);
+                rect.transform.localPosition = new Vector3(0f, 0.3f, 0f);
                 rect.AddComponent<MeshFilter>().sharedMesh = CapFromSphere(bigMesh) ?? CapMesh();
                 Plugin.Log.LogInfo("Photon barrier mesh: " + (bigMesh ? bigMesh.name + " readable=" + bigMesh.isReadable : "none"));
                 var rend = rect.AddComponent<MeshRenderer>();
