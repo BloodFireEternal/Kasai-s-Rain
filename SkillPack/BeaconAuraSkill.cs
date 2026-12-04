@@ -121,11 +121,35 @@ namespace SkillPack
                     foreach (var a in allies) if (a.inventory) a.inventory.DeductActiveEquipmentCooldown(0.8f * dt);
                     if (tick <= 0f) { tick = 8f; foreach (var a in allies) if (a.skillLocator) a.skillLocator.ApplyAmmoPack(); }
                     break;
-                case 4: // Mining: gold for players in range
+                case 4: // Mining: every 0.5s dig: 5% chest, 35% pod (gold + exp), 50% gold, 10% nothing
                     if (tick <= 0f)
                     {
-                        tick = 1f;
-                        foreach (var a in allies) if (a.master && a.isPlayerControlled) a.master.GiveMoney((uint)Mathf.Max(1, Run.instance.GetDifficultyScaledCost(2)));
+                        tick = 0.5f;
+                        float roll = Random.value;
+                        Vector3 spot = p + Quaternion.Euler(0f, Random.value * 360f, 0f) * Vector3.forward * Random.Range(2.5f, r * 0.7f);
+                        if (Physics.Raycast(spot + Vector3.up * 4f, Vector3.down, out var gh, 15f, LayerIndex.world.mask, QueryTriggerInteraction.Ignore)) spot = gh.point;
+                        if (roll < 0.05f)
+                        {
+                            var card = Plugin.Load<SpawnCard>("RoR2/Base/Chest1/iscChest1.asset");
+                            if (card && DirectorCore.instance)
+                                DirectorCore.instance.TrySpawnObject(new DirectorSpawnRequest(card, new DirectorPlacementRule { placementMode = DirectorPlacementRule.PlacementMode.Direct, position = spot },
+                                    RoR2Application.rng));
+                            Kit.Fx("RoR2/Base/Common/VFX/OmniExplosionVFXQuick.prefab", spot, 1.2f);
+                        }
+                        else if (roll < 0.40f)
+                        {
+                            Kit.Fx("RoR2/Base/Common/VFX/OmniExplosionVFXQuick.prefab", spot, 0.7f);
+                            foreach (var a in allies)
+                                if (a.master && a.isPlayerControlled)
+                                {
+                                    a.master.GiveMoney((uint)Mathf.Max(1, Run.instance.GetDifficultyScaledCost(5)));
+                                    ExperienceManager.instance.AwardExperience(spot, a, (ulong)Mathf.Max(1f, 12f * Run.instance.difficultyCoefficient));
+                                }
+                        }
+                        else if (roll < 0.90f)
+                        {
+                            foreach (var a in allies) if (a.master && a.isPlayerControlled) a.master.GiveMoney((uint)Mathf.Max(1, Run.instance.GetDifficultyScaledCost(2)));
+                        }
                     }
                     break;
             }
