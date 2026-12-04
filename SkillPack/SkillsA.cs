@@ -559,13 +559,31 @@ namespace SkillPack
     public static class LoaderKit
     {
         public static Material Rope;
+        public static RoR2.Skills.SkillDef Def;
+        public static int ForcedFrame = -10;
+
+        // With zero charges the skill can still be used to detonate lodged harpoons.
+        static void CanExecutePostfix(RoR2.Skills.SkillDef __instance, GenericSkill skillSlot, ref bool __result)
+        {
+            if (__result || __instance != Def || !skillSlot || skillSlot.stock > 0) return;
+            var body = skillSlot.characterBody;
+            var mgr = body ? body.GetComponent<HarpoonManager>() : null;
+            if (mgr != null && mgr.lodges.Count > 0) { __result = true; ForcedFrame = Time.frameCount; }
+        }
 
         public static void Register()
         {
+            Kit.Try("Harpoon zero-charge detonate", () =>
+            {
+                var m = typeof(RoR2.Skills.SkillDef).GetMethod("CanExecute", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                var hm = new HarmonyLib.Harmony("com.bloodfireeternal.skillpack.harpoondetonate");
+                if (m != null) hm.Patch(m, postfix: new HarmonyLib.HarmonyMethod(typeof(LoaderKit).GetMethod(nameof(CanExecutePostfix), System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)));
+            });
             var harpoon = Kit.Reg("RoR2/Base/Loader/LoaderBody.prefab", "secondary", "LoaderHarpoon", "Grappling Harpoon",
                 "<style=cIsUtility>Tap</style> to fire a harpoon (range 110m) on a chain that lodges in enemies and surfaces. <style=cIsUtility>If it hits nothing it retracts and refunds the charge</style>. Holds 3 charges. <style=cIsUtility>Small enemies are dragged to you</style>; heavy enemies, bosses and surfaces " +
                 "<style=cIsUtility>weakly drag you</style> instead. <style=cIsDamage>Hold to detach all harpoons</style>, striking each lodged enemy for <style=cIsDamage>200% damage</style> per harpoon.",
                 typeof(FireHarpoonState), 8f, "RoR2/Base/Loader/FireHook.asset", "Weapon", true, true, 3);
+            Def = harpoon;
             Kit.Try("Harpoon icon", () =>
             {
                 var ic = IconKit.Of("RoR2/Base/Toolbot/ToolbotBodyFireSpear.asset", IconKit.ToLoaderBlue);
@@ -787,11 +805,21 @@ namespace SkillPack
         {
             base.OnEnter();
             StartAimMode(0.5f, false);
+            forced = isAuthority && Time.frameCount - LoaderKit.ForcedFrame <= 2;
         }
+        bool forced;
         public override void FixedUpdate()
         {
             base.FixedUpdate();
             if (!isAuthority || done) return;
+            if (forced)
+            {
+                // no charges left: this press only detonates the lodged harpoons
+                done = true;
+                var m0 = gameObject.GetComponent<HarpoonManager>();
+                if (m0 != null && m0.Detach()) TryPlay(new[] { "Gesture, Override" }, new[] { "FireYankHook", "FireHook" }, 0.4f);
+                outer.SetNextStateToMain(); return;
+            }
             if (!inputBank.skill2.down && fixedAge < HoldTime) { done = true; Launch(); }            // quick click: fire
             else if (inputBank.skill2.down && fixedAge >= HoldTime)                                    // long press: detonate every lodged harpoon
             {
