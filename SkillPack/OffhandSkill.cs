@@ -38,6 +38,24 @@ namespace SkillPack
             if (off == null) { Plugin.Log.LogWarning("Off-hand: no second weapon slot found."); if (activatorSkillSlot) activatorSkillSlot.AddOneStock(); outer.SetNextStateToMain(); return; }
             var st = EntityStateCatalog.InstantiateState(off.skillDef.activationState.stateType);
             if (st is BaseSkillState bs) bs.activatorSkillSlot = off;
+            // fire it from the right arm, as the second tool arm of a dual wield
+            try
+            {
+                foreach (var it in st.GetType().GetInterfaces())
+                {
+                    if (it.Name != "IToolbotPrimarySkillState") continue;
+                    foreach (var p in it.GetProperties())
+                    {
+                        if (!p.CanWrite) continue;
+                        if (p.Name == "isInDualWield") p.SetValue(st, true, null);
+                        else if (p.Name == "muzzleName") p.SetValue(st, "MuzzleRight", null);
+                        else if (p.Name == "currentHand" && p.PropertyType.IsEnum)
+                            foreach (var n in System.Enum.GetNames(p.PropertyType)) if (n.ToLower().Contains("right")) p.SetValue(st, System.Enum.Parse(p.PropertyType, n), null);
+                    }
+                    Plugin.Log.LogInfo("Off-hand: set right-arm dual wield on " + st.GetType().Name);
+                }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Off-hand arm: " + e.Message); }
             outer.SetNextState(st);
         }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
