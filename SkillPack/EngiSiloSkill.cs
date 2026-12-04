@@ -19,7 +19,7 @@ namespace SkillPack
         public static void Register()
         {
             var def = Kit.Reg("RoR2/Base/Engi/EngiBody.prefab", "special", "EngiSilo", "Silo",
-                "Place a <style=cIsUtility>stationary silo</style> for 30s. It cannot move and does nothing but <style=cIsDamage>fire homing rockets</style> for <style=cIsDamage>200% damage</style> at enemies within 45m. Up to 2 silos at once.",
+                "Place a <style=cIsUtility>silo</style> that <style=cIsUtility>inherits all your items</style>. It cannot move and fires <style=cIsDamage>homing rockets</style> for <style=cIsDamage>200% damage</style> at enemies within 45m. Can place up to 2.",
                 typeof(SiloState), 24f, "RoR2/Base/Engi/EngiBodyPlaceWalkerTurret.asset", "Weapon", false, true);
             Kit.Try("Silo icon", () =>
             {
