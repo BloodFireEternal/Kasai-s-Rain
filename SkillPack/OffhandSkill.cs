@@ -13,8 +13,34 @@ namespace SkillPack
             var def = Kit.Reg("RoR2/Base/Toolbot/ToolbotBody.prefab", "secondary", "ToolbotOffhand", "Off-hand",
                 "Use your <style=cIsUtility>off-hand weapon</style> (the other tool you have equipped) as your secondary.",
                 typeof(OffhandState), 0f, "RoR2/Base/Toolbot/ToolbotBodyFireNailgun.asset", "Weapon", true, false);
+            Kit.Try("Offhand machine", () =>
+            {
+                // its own state machine, so the off-hand and the primary can be used at the same time
+                var body = Plugin.Load<GameObject>("RoR2/Base/Toolbot/ToolbotBody.prefab");
+                if (!body || def == null) return;
+                string chosen = null;
+                foreach (var m in body.GetComponents<EntityStateMachine>()) { Plugin.Log.LogInfo("MUL-T machine: " + m.customName); if (m.customName == "Weapon2") chosen = "Weapon2"; }
+                if (chosen == null)
+                {
+                    var esm = body.AddComponent<EntityStateMachine>();
+                    esm.customName = "OffhandWeapon";
+                    esm.initialStateType = new SerializableEntityStateType(typeof(Idle));
+                    esm.mainStateType = new SerializableEntityStateType(typeof(Idle));
+                    var nsm = body.GetComponent<NetworkStateMachine>();
+                    if (nsm)
+                    {
+                        var arr = new EntityStateMachine[nsm.stateMachines.Length + 1];
+                        nsm.stateMachines.CopyTo(arr, 0); arr[arr.Length - 1] = esm; nsm.stateMachines = arr;
+                    }
+                    chosen = "OffhandWeapon";
+                }
+                def.activationStateMachineName = chosen;
+                Plugin.Log.LogInfo("Off-hand runs on machine " + chosen);
+            });
             Kit.Try("Offhand icon", () =>
             {
+                var sw = Plugin.IconOf("RoR2/Base/Toolbot/ToolbotBodySwap.asset");
+                if (def != null && sw) { def.icon = sw; return; }
                 if (def == null || def.icon) return;
                 foreach (var k in new[] { "RoR2/Base/Toolbot/ToolbotBodyFireSpear.asset", "RoR2/Base/Toolbot/ToolbotBodyFireGrenadeLauncher.asset", "RoR2/Base/Toolbot/ToolbotBodyToolbotDash.asset" })
                 { var ic = Plugin.IconOf(k); if (ic) { def.icon = ic; break; } }
