@@ -18,6 +18,10 @@ namespace SkillPack
                 "Imbue yourself with a beacon aura for 20s, cycling each cast through <style=cIsDamage>Shock</style>, <style=cIsHealing>Healing</style>, " +
                 "<style=cIsUtility>Hacking</style>, <style=cIsUtility>Ammo</style> and <style=cIsUtility>Mining</style>. Half the radius and 80% of the strength of the real beacons. Holds 3 charges.",
                 typeof(BeaconAuraState), 15f, "RoR2/Base/Captain/CallSupplyDropHealing.asset", "Weapon", false, true, 3);
+            Kit.Try("Bio Beacon icon", () =>
+            {
+                if (def && def.icon) def.icon = IconKit.Map(def.icon, c => IconKit.Hue(c, 0.14f, 1.15f));   // yellow version of the beacon special
+            });
             SkillOps.Add("bioBeacon", (o, a, b, f1, f2, t) =>
             {
                 if (!o) return;
