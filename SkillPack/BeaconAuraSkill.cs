@@ -103,10 +103,10 @@ namespace SkillPack
                         }
                     }
                     break;
-                case 2: // Hacking: every second, purchases in range get 10% cheaper than their last price (100, 90, 81, 72.9...) until the aura ends
+                case 2: // Hacking: every 0.5s, purchases in range get 10% cheaper than their last price (100, 90, 81, 72.9...) until the aura ends
                     if (tick <= 0f)
                     {
-                        tick = 1f;
+                        tick = 0.5f;
                         foreach (var pi in InstanceTracker.GetInstancesList<PurchaseInteraction>())
                         {
                             if (!pi || pi.costType != CostTypeIndex.Money || !pi.available) continue;
