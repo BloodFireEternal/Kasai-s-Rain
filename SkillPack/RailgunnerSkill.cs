@@ -75,7 +75,7 @@ namespace SkillPack
             Kit.Try("S0 icon", () =>
             {
                 var si = Plugin.IconOf("RoR2/DLC1/Railgunner/RailgunnerBodyFireSnipeHeavy.asset");
-                if (si && s0 != null) s0.icon = IconKit.Map(si, c => IconKit.Hue(c, 0.07f, 1.6f));
+                if (si && s0 != null) s0.icon = IconKit.Map(si, c => IconKit.Hue(c, 0.06f, 1.9f));
             });
         }
     }
@@ -240,7 +240,16 @@ namespace SkillPack
         const string Body = "RoR2/DLC1/Railgunner/RailgunnerBody.prefab";
         public static BuffDef ChargeBuff, BoostBuff;
         public static SkillDef SolarDef;
-        public static GameObject Tracer;
+        public static GameObject Tracer, S0Tracer;
+
+        // Forces every particle, trail, line and light of an effect to one colour (the stock tints only partly follow a recolour).
+        public static void ForceColor(GameObject go, Color c)
+        {
+            foreach (var ps in go.GetComponentsInChildren<ParticleSystem>(true)) { var m = ps.main; m.startColor = c; }
+            foreach (var tr in go.GetComponentsInChildren<TrailRenderer>(true)) { tr.startColor = c; tr.endColor = new Color(c.r, c.g, c.b, 0f); }
+            foreach (var lr in go.GetComponentsInChildren<LineRenderer>(true)) { lr.startColor = c; lr.endColor = c; }
+            foreach (var l in go.GetComponentsInChildren<Light>(true)) l.color = c;
+        }
         static readonly Color Orange = new Color(1f, 0.5f, 0.1f);
 
         public static void Register()
@@ -261,7 +270,7 @@ namespace SkillPack
                 def.skillNameToken = "SKILLPACK_RAILGUNNERSOLARCHARGE_NAME";
                 def.skillDescriptionToken = "SKILLPACK_RAILGUNNERSOLARCHARGE_DESC";
                 LanguageAPI.Add(def.skillNameToken, "Solarcharge");
-                LanguageAPI.Add(def.skillDescriptionToken, "<style=cIsDamage>Primary attacks</style> that hit enemies charge this skill. Shown as a <style=cIsUtility>percentage</style>. At <style=cIsDamage>100%</style>, fire a <style=cIsDamage>piercing solar beam for 2500% damage</style>.");
+                LanguageAPI.Add(def.skillDescriptionToken, "<style=cIsDamage>Primary attacks</style> that hit enemies charge this skill. Shown as a <style=cIsUtility>percentage</style>. At <style=cIsDamage>100%</style>, <style=cIsUtility>hold</style> to charge for 1.4s, then fire a <style=cIsDamage>piercing blazing solar beam for 2500% damage</style>.");
                 def.activationState = new EntityStates.SerializableEntityStateType(typeof(SolarShotState));
                 def.activationStateMachineName = "Weapon";
                 def.baseRechargeInterval = 0f; def.baseMaxStock = 1; def.rechargeStock = 1; def.requiredStock = 1; def.stockToConsume = 1;
@@ -278,7 +287,7 @@ namespace SkillPack
             Kit.Try("Solar icons", () =>
             {
                 var sp = Plugin.IconOf("RoR2/DLC1/Railgunner/RailgunnerBodyChargeSnipeSuper.asset") ?? Plugin.IconOf("RoR2/DLC1/Railgunner/Skills.Railgunner.SpecialAlt1.asset");
-                if (sp && SolarDef != null) SolarDef.icon = IconKit.Map(sp, c => IconKit.Hue(c, 0.07f, 1.4f));
+                if (sp && SolarDef != null) SolarDef.icon = IconKit.Map(sp, c => IconKit.Hue(c, 0.04f, 1.7f));
                 var ut = Plugin.IconOf("RoR2/DLC1/Railgunner/RailgunnerBodyFireMineConcussive.asset");
                 if (ut && field != null) field.icon = IconKit.Map(ut, c => IconKit.Hue(c, 0.07f, 1.4f));
             });
@@ -287,8 +296,17 @@ namespace SkillPack
                 var trc = Plugin.Load<GameObject>("RoR2/DLC1/Railgunner/TracerRailgunSuper.prefab");
                 if (!trc) return;
                 Tracer = PrefabAPI.InstantiateClone(trc, "SolarBeamTracer", false);
-                XiColor.RecolorObject(Tracer, c => IconKit.Hue(c, 0.07f, 1.2f));
+                XiColor.RecolorObject(Tracer, c => IconKit.Hue(c, 0.03f, 1.8f));
+                ForceColor(Tracer, new Color(1f, 0.28f, 0.04f));
                 if (Tracer.GetComponent<EffectComponent>()) ContentAddition.AddEffect(Tracer);
+                var t2 = Plugin.Load<GameObject>("RoR2/DLC1/Railgunner/TracerRailgunLight.prefab");
+                if (t2)
+                {
+                    S0Tracer = PrefabAPI.InstantiateClone(t2, "S0CannonTracer", false);
+                    XiColor.RecolorObject(S0Tracer, c => IconKit.Hue(c, 0.04f, 1.8f));
+                    ForceColor(S0Tracer, new Color(1f, 0.33f, 0.05f));
+                    if (S0Tracer.GetComponent<EffectComponent>()) ContentAddition.AddEffect(S0Tracer); else S0Tracer = null;
+                }
             });
 
             // Primary hits charge the special.
@@ -339,9 +357,11 @@ namespace SkillPack
             const float R = 14f;
             var ob = owner ? owner.GetComponent<CharacterBody>() : null;
             var team = ob && ob.teamComponent ? ob.teamComponent.teamIndex : TeamIndex.Player;
-            var zone = new ZoneVisual(c, R, Orange);
+            var zone = new ZoneVisual(c, R, new Color(1f, 0.42f, 0.08f));
+            zone.SetFade(0f);
             // Polar-style field: the stock Polar Field Device sphere material, shifted to orange.
             GameObject orb = null;
+            var orbBase = new Dictionary<string, Color>();
             try
             {
                 var mat = Plugin.Load<Material>("RoR2/DLC1/Railgunner/matRailgunSphere.mat") ?? Plugin.Load<Material>("RoR2/DLC1/Railgunner/matRailgunLightSphere.mat");
@@ -351,21 +371,34 @@ namespace SkillPack
                 orb.transform.localScale = Vector3.one * R * 2f;
                 var rd = orb.GetComponent<Renderer>();
                 rd.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                if (mat) { rd.sharedMaterial = new Material(mat); XiColor.RecolorObject(orb, x => IconKit.Hue(x, 0.07f, 1.4f)); }
-                else { rd.material.color = new Color(1f, 0.5f, 0.1f, 0.3f); }
+                if (mat) { rd.sharedMaterial = new Material(mat); XiColor.RecolorObject(orb, x => IconKit.Hue(x, 0.07f, 0.9f)); }
+                else { rd.material.color = new Color(1f, 0.5f, 0.1f, 0.2f); }
+                foreach (var p in new[] { "_TintColor", "_Color", "_EmColor" })
+                    if (rd.sharedMaterial.HasProperty(p)) { var oc = rd.sharedMaterial.GetColor(p); orbBase[p] = new Color(oc.r * 0.5f, oc.g * 0.5f, oc.b * 0.5f, oc.a * 0.45f); }
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("Solar orb: " + e.Message); }
-            float t = 0f;
-            while (t < 12f)
+            float t = 0f, tick = 0f;
+            const float Life = 12f, FadeIn = 1f, FadeOut = 1.4f;
+            while (t < Life)
             {
-                foreach (var b in new List<CharacterBody>(CharacterBody.readOnlyInstancesList))
-                    if (b && b.teamComponent && b.teamComponent.teamIndex == team && Vector3.Distance(b.corePosition, c) <= R)
-                        b.AddTimedBuff(BoostBuff, 0.6f);
-                if (ob)
-                    foreach (var hc in Kit.Enemies(owner, c, R))
-                        Kit.Hit(hc, owner, ob.damage * 0.4f, Vector3.zero, DamageType.Generic, 0.2f);
-                t += 0.25f;
-                yield return new WaitForSeconds(0.25f);
+                // smooth fade in and out
+                float k = Mathf.SmoothStep(0f, 1f, Mathf.Min(t / FadeIn, (Life - t) / FadeOut));
+                zone.SetFade(k);
+                if (orb && orb.GetComponent<Renderer>().sharedMaterial is Material om)
+                    foreach (var kv in orbBase) if (om.HasProperty(kv.Key)) om.SetColor(kv.Key, new Color(kv.Value.r * k, kv.Value.g * k, kv.Value.b * k, kv.Value.a * k));
+                tick -= 0.05f;
+                if (tick <= 0f)
+                {
+                    tick = 0.25f;
+                    foreach (var b in new List<CharacterBody>(CharacterBody.readOnlyInstancesList))
+                        if (b && b.teamComponent && b.teamComponent.teamIndex == team && Vector3.Distance(b.corePosition, c) <= R)
+                            b.AddTimedBuff(BoostBuff, 0.6f);
+                    if (ob)
+                        foreach (var hc in Kit.Enemies(owner, c, R))
+                            Kit.Hit(hc, owner, ob.damage * 0.4f, Vector3.zero, DamageType.Generic, 0.2f);
+                }
+                t += 0.05f;
+                yield return new WaitForSeconds(0.05f);
             }
             zone.Destroy();
             if (orb) Object.Destroy(orb);
@@ -391,27 +424,63 @@ namespace SkillPack
 
     public class SolarShotState : KState
     {
+        const float ChargeTime = 1.4f;
+        bool fired; float fireTime; GameObject orb;
         public override void OnEnter()
         {
             base.OnEnter();
             StartAimMode(2f, false);
-            PlayEsc("RoR2/DLC1/Railgunner/EntityStates.Railgunner.Weapon.FirePistol.asset", "FirePistol", 0.5f);
-            if (isAuthority)
+            try
             {
-                var r = GetAimRay();
-                new BulletAttack
-                {
-                    owner = gameObject, weapon = gameObject, origin = r.origin, aimVector = r.direction,
-                    damage = damageStat * 25f, force = 3000f, procCoefficient = 1f, maxDistance = 1000f, radius = 0.6f, isCrit = RollCrit(),
-                    stopperMask = LayerIndex.world.mask, hitMask = LayerIndex.entityPrecise.mask | LayerIndex.world.mask,
-                    tracerEffectPrefab = SolarKit.Tracer ?? Plugin.Load<GameObject>("RoR2/DLC1/Railgunner/TracerRailgunSuper.prefab"),
-                    hitEffectPrefab = Plugin.Load<GameObject>("RoR2/DLC1/Railgunner/ImpactRailgun.prefab"),
-                    falloffModel = BulletAttack.FalloffModel.None
-                }.Fire();
-                Op("solarspend", Vector3.zero, Vector3.zero);
+                var mat = Plugin.Load<Material>("RoR2/DLC1/Railgunner/matRailgunSphere.mat");
+                orb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                Object.Destroy(orb.GetComponent<Collider>());
+                var rd = orb.GetComponent<Renderer>(); rd.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (mat) { rd.sharedMaterial = new Material(mat); XiColor.RecolorObject(orb, x => IconKit.Hue(x, 0.03f, 1.8f)); }
+                else rd.material.color = new Color(1f, 0.3f, 0.05f, 0.8f);
+                var l = orb.AddComponent<Light>(); l.color = new Color(1f, 0.3f, 0.05f); l.range = 6f; l.intensity = 0f;
             }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Solar charge fx: " + e.Message); }
         }
-        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.5f) outer.SetNextStateToMain(); }
+        public override void OnExit() { if (orb) Destroy(orb); base.OnExit(); }
+        public override void FixedUpdate()
+        {
+            base.FixedUpdate();
+            if (!fired)
+            {
+                float k = Mathf.Clamp01(fixedAge / ChargeTime);
+                StartAimMode(0.5f, false);
+                if (orb)
+                {
+                    var r0 = GetAimRay();
+                    orb.transform.position = r0.origin + r0.direction * 1.4f + Vector3.down * 0.15f;
+                    orb.transform.localScale = Vector3.one * Mathf.Lerp(0.1f, 1.2f, k) * (1f + 0.08f * Mathf.Sin(fixedAge * 40f));
+                    var l = orb.GetComponent<Light>(); if (l) l.intensity = Mathf.Lerp(0.2f, 4f, k);
+                }
+                if (characterBody) characterBody.SetSpreadBloom(1f - k, false);
+                if (!isAuthority) return;
+                if (inputBank && !inputBank.skill4.down && k < 1f) { outer.SetNextStateToMain(); return; }   // let go early: nothing spent
+                if (k >= 1f) Fire();
+            }
+            else if (isAuthority && fixedAge >= fireTime + 0.5f) outer.SetNextStateToMain();
+        }
+        void Fire()
+        {
+            fired = true; fireTime = fixedAge;
+            if (orb) Destroy(orb);
+            PlayEsc("RoR2/DLC1/Railgunner/EntityStates.Railgunner.Weapon.FirePistol.asset", "FirePistol", 0.5f);
+            var r = GetAimRay();
+            new BulletAttack
+            {
+                owner = gameObject, weapon = gameObject, origin = r.origin, aimVector = r.direction,
+                damage = damageStat * 25f, force = 3000f, procCoefficient = 1f, maxDistance = 1000f, radius = 0.6f, isCrit = RollCrit(),
+                stopperMask = LayerIndex.world.mask, hitMask = LayerIndex.entityPrecise.mask | LayerIndex.world.mask,
+                tracerEffectPrefab = SolarKit.Tracer ?? Plugin.Load<GameObject>("RoR2/DLC1/Railgunner/TracerRailgunSuper.prefab"),
+                hitEffectPrefab = Plugin.Load<GameObject>("RoR2/DLC1/Railgunner/ImpactRailgun.prefab"),
+                falloffModel = BulletAttack.FalloffModel.None
+            }.Fire();
+            Op("solarspend", Vector3.zero, Vector3.zero);
+        }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.PrioritySkill;
     }
 }
@@ -434,7 +503,7 @@ namespace SkillPack
                 damage = damageStat * 7f, force = 1800f, procCoefficient = 1f, maxDistance = 70f, radius = 0.4f, isCrit = false,
                 stopperMask = LayerIndex.world.mask, hitMask = LayerIndex.entityPrecise.mask | LayerIndex.world.mask,
                 falloffModel = BulletAttack.FalloffModel.None,
-                tracerEffectPrefab = Plugin.Load<GameObject>("RoR2/DLC1/Railgunner/TracerRailgunLight.prefab"),
+                tracerEffectPrefab = SolarKit.S0Tracer ?? Plugin.Load<GameObject>("RoR2/DLC1/Railgunner/TracerRailgunLight.prefab"),
                 hitEffectPrefab = Plugin.Load<GameObject>("RoR2/DLC1/Railgunner/ImpactRailgunLight.prefab")
             };
             ba.hitCallback = (BulletAttack b, ref BulletAttack.BulletHit hit) =>

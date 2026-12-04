@@ -65,6 +65,25 @@ namespace SkillPack
             if (os) { overlayMat = new Material(os); Tint(overlayMat, color); }
         }
 
+        // Smooth fade of the translucent sphere (0 = invisible, 1 = full), without changing its size.
+        readonly Dictionary<Material, Dictionary<string, Color>> baseCols = new Dictionary<Material, Dictionary<string, Color>>();
+        public void SetFade(float k)
+        {
+            if (!sphere) return;
+            foreach (var rd in sphere.GetComponentsInChildren<Renderer>(true))
+                foreach (var m in rd.sharedMaterials)
+                {
+                    if (!m) continue;
+                    if (!baseCols.TryGetValue(m, out var d))
+                    {
+                        d = new Dictionary<string, Color>();
+                        foreach (var p in new[] { "_TintColor", "_Color", "_EmColor" }) if (m.HasProperty(p)) d[p] = m.GetColor(p);
+                        baseCols[m] = d;
+                    }
+                    foreach (var kv in d) m.SetColor(kv.Key, new Color(kv.Value.r * k, kv.Value.g * k, kv.Value.b * k, kv.Value.a * k));
+                }
+        }
+
         static void Tint(Material m, Color c)
         {
             foreach (var p in new[] { "_TintColor", "_Color", "_EmColor" }) if (m.HasProperty(p)) m.SetColor(p, new Color(c.r, c.g, c.b, m.GetColor(p).a));
