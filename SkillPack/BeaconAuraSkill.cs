@@ -5,23 +5,48 @@ using UnityEngine;
 
 namespace SkillPack
 {
-    // Captain special "Biomechanical Beacon": 3 charges. Each cast imbues the Captain with a beacon aura (cycling Shock, Healing,
-    // Hacking, Ammo, Mining) at half the stock beacon radius and ~80% of its strength.
+    // Captain special "Biomechanical Beacon": pressing it shows two chosen beacon effects (re-rolled each stage). For a few seconds the
+    // Utility key fires the first and the Special key fires the second. The same one can be used repeatedly, but only 3 uses per stage in total.
+    // Each use imbues the Captain with that beacon's aura at half the stock radius and ~80% of its strength.
     public static class BeaconAuraKit
     {
         public static readonly string[] Names = { "Shock", "Healing", "Hacking", "Ammo", "Mining" };
-        public const float Life = 20f;
+        static readonly float[] Hues = { 0.58f, 0.33f, 0.08f, 0.14f, 0.78f };
+        static readonly string[] Descs =
+        {
+            "Shock aura: stuns and zaps nearby enemies.", "Healing aura: heals nearby allies.", "Hacking aura: nearby purchases get steadily cheaper.",
+            "Ammo aura: recharges equipment and restocks skills.", "Mining aura: digs up gold, barrels and the odd chest."
+        };
+        public const float Life = 20f, OfferTime = 8f;
+        public const int UsesPerStage = 3;
+        public static SkillDef[] Effect = new SkillDef[5];
+        public static SkillDef Main;
+        public static int A, B, UsesLeft = UsesPerStage;
+        static GameObject offeredTo; static float offerEnd;
 
         public static void Register()
         {
-            var def = Kit.Reg("RoR2/Base/Captain/CaptainBody.prefab", "special", "CaptainBioBeacon", "Biomechanical Beacon",
-                "Imbue yourself with a beacon aura for 20s, cycling each cast through <style=cIsDamage>Shock</style>, <style=cIsHealing>Healing</style>, " +
-                "<style=cIsUtility>Hacking</style>, <style=cIsUtility>Ammo</style> and <style=cIsUtility>Mining</style>. Half the radius and 80% of the strength of the real beacons. Holds 3 charges.",
-                typeof(BeaconAuraState), 15f, "RoR2/Base/Captain/CallSupplyDropHealing.asset", "Weapon", false, true, 3);
+            Main = Kit.Reg("RoR2/Base/Captain/CaptainBody.prefab", "special", "CaptainBioBeacon", "Biomechanical Beacon",
+                "Show <style=cIsUtility>two beacon effects</style> (re-rolled every stage). For 8s, <style=cIsUtility>Utility</style> uses the first and <style=cIsUtility>Special</style> uses the second, " +
+                "imbuing you with that beacon's aura at <style=cIsUtility>half radius</style> and <style=cIsUtility>80% strength</style>. " +
+                "The same effect can be chosen repeatedly, but only <style=cIsUtility>3 times per stage</style>.",
+                typeof(BeaconAuraState), 1f, "RoR2/Base/Captain/CallSupplyDropHealing.asset", "Weapon", false, true);
             Kit.Try("Bio Beacon icon", () =>
             {
-                if (def && def.icon) def.icon = IconKit.Map(def.icon, c => IconKit.Hue(c, 0.14f, 1.15f));   // yellow version of the beacon special
+                if (Main && Main.icon) Main.icon = IconKit.Map(Main.icon, c => IconKit.Hue(c, 0.14f, 1.15f));   // yellow version of the beacon special
             });
+            var types = new[] { typeof(BeaconUse0), typeof(BeaconUse1), typeof(BeaconUse2), typeof(BeaconUse3), typeof(BeaconUse4) };
+            var src = Plugin.IconOf("RoR2/Base/Captain/CallSupplyDropHealing.asset");
+            for (int i = 0; i < 5; i++)
+            {
+                int k = i;
+                var d = Plugin.MakeSkill("CaptainBeacon" + Names[i], types[i], "Weapon", 0.5f, Names[i] + " Beacon", Descs[i]);
+                d.isCombatSkill = false; d.mustKeyPress = true;
+                if (src) d.icon = IconKit.Map(src, c => IconKit.Hue(c, Hues[k], 1.2f));
+                Effect[i] = d;
+            }
+            Reroll();
+            Stage.onStageStartGlobal += s => { UsesLeft = UsesPerStage; Reroll(); Clear(); };
             SkillOps.Add("bioBeacon", (o, a, b, f1, f2, t) =>
             {
                 if (!o) return;
@@ -29,19 +54,84 @@ namespace SkillPack
                 c.Begin((int)f1);
             });
         }
+
+        static void Reroll()
+        {
+            A = Random.Range(0, 5);
+            do B = Random.Range(0, 5); while (B == A);
+        }
+
+        // Offer the two effects: Utility gets the first, Special the second.
+        public static bool Offer(CharacterBody body)
+        {
+            if (UsesLeft <= 0 || !body || !body.skillLocator) return false;
+            Clear();
+            var loc = body.skillLocator;
+            if (loc.utility) loc.utility.SetSkillOverride(body.gameObject, Effect[A], GenericSkill.SkillOverridePriority.Contextual);
+            if (loc.special) loc.special.SetSkillOverride(body.gameObject, Effect[B], GenericSkill.SkillOverridePriority.Contextual);
+            offeredTo = body.gameObject; offerEnd = Time.time + OfferTime;
+            var mon = body.GetComponent<BeaconOffer>() ?? body.gameObject.AddComponent<BeaconOffer>();
+            mon.enabled = true;
+            Chat.AddMessage("<style=cIsUtility>Biomechanical Beacon:</style> Utility = " + Names[A] + ", Special = " + Names[B] + " (" + UsesLeft + " left this stage)");
+            return true;
+        }
+
+        public static bool Pending => offeredTo && Time.time < offerEnd;
+        public static float OfferEnd => offerEnd;
+
+        public static void Clear()
+        {
+            if (!offeredTo) return;
+            var loc = offeredTo.GetComponent<SkillLocator>();
+            if (loc)
+            {
+                if (loc.utility) loc.utility.UnsetSkillOverride(offeredTo, Effect[A], GenericSkill.SkillOverridePriority.Contextual);
+                if (loc.special) loc.special.UnsetSkillOverride(offeredTo, Effect[B], GenericSkill.SkillOverridePriority.Contextual);
+            }
+            offeredTo = null;
+        }
+    }
+
+    // Removes the offered skills when the offer runs out.
+    public class BeaconOffer : MonoBehaviour
+    {
+        void Update() { if (!BeaconAuraKit.Pending) { BeaconAuraKit.Clear(); enabled = false; } }
     }
 
     public class BeaconAuraState : KState
     {
-        static int next;
         public override void OnEnter()
         {
             base.OnEnter();
-            if (isAuthority) { Op("bioBeacon", Vector3.zero, Vector3.zero, next % BeaconAuraKit.Names.Length, 0f); next++; }
+            if (isAuthority) BeaconAuraKit.Offer(characterBody);
         }
-        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.3f) outer.SetNextStateToMain(); }
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.2f) outer.SetNextStateToMain(); }
         public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
     }
+
+    public abstract class BeaconUseState : KState
+    {
+        protected abstract int Kind { get; }
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            if (!isAuthority) return;
+            if (BeaconAuraKit.UsesLeft > 0)
+            {
+                BeaconAuraKit.UsesLeft--;
+                Op("bioBeacon", Vector3.zero, Vector3.zero, Kind, 0f);
+                Chat.AddMessage("<style=cIsUtility>" + BeaconAuraKit.Names[Kind] + " Beacon</style> (" + BeaconAuraKit.UsesLeft + " left this stage)");
+            }
+            if (BeaconAuraKit.UsesLeft <= 0) BeaconAuraKit.Clear();   // out of uses: the two choices go away
+        }
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.2f) outer.SetNextStateToMain(); }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+    public class BeaconUse0 : BeaconUseState { protected override int Kind => 0; }
+    public class BeaconUse1 : BeaconUseState { protected override int Kind => 1; }
+    public class BeaconUse2 : BeaconUseState { protected override int Kind => 2; }
+    public class BeaconUse3 : BeaconUseState { protected override int Kind => 3; }
+    public class BeaconUse4 : BeaconUseState { protected override int Kind => 4; }
 
     public class BeaconAura : MonoBehaviour
     {
