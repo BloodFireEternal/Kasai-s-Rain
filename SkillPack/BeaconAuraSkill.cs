@@ -43,7 +43,7 @@ namespace SkillPack
     {
         int kind = -1; float left, tick;
         CharacterBody body; LineRenderer ring;
-        readonly Dictionary<PurchaseInteraction, int> orig = new Dictionary<PurchaseInteraction, int>();
+        readonly Dictionary<PurchaseInteraction, int> orig = new Dictionary<PurchaseInteraction, int>(), hackN = new Dictionary<PurchaseInteraction, int>();
         static readonly float[] Radius = { 10f, 12.5f, 10f, 10f, 12.5f };   // half of the stock beacon radii
         static readonly Color[] Col = { new Color(0.4f, 0.7f, 1f), new Color(0.4f, 1f, 0.4f), new Color(1f, 0.6f, 0.2f), new Color(1f, 0.9f, 0.3f), new Color(0.8f, 0.5f, 1f) };
 
@@ -68,7 +68,7 @@ namespace SkillPack
         void Restore()
         {
             foreach (var kv in orig) if (kv.Key) kv.Key.cost = kv.Value;
-            orig.Clear();
+            orig.Clear(); hackN.Clear();
         }
 
         void End() { kind = -1; Restore(); if (ring) ring.enabled = false; }
@@ -103,13 +103,18 @@ namespace SkillPack
                         }
                     }
                     break;
-                case 2: // Hacking: nearby purchases cost 20% (80% off)
-                    foreach (var pi in InstanceTracker.GetInstancesList<PurchaseInteraction>())
+                case 2: // Hacking: every second, purchases in range get 10% cheaper than their last price (100, 90, 81, 72.9...) until the aura ends
+                    if (tick <= 0f)
                     {
-                        if (!pi || pi.costType != CostTypeIndex.Money) continue;
-                        bool inside = (pi.transform.position - p).sqrMagnitude <= r * r;
-                        if (inside && !orig.ContainsKey(pi)) { orig[pi] = pi.cost; pi.cost = Mathf.Max(0, Mathf.RoundToInt(pi.cost * 0.2f)); }
-                        else if (!inside && orig.TryGetValue(pi, out var c)) { pi.cost = c; orig.Remove(pi); }
+                        tick = 1f;
+                        foreach (var pi in InstanceTracker.GetInstancesList<PurchaseInteraction>())
+                        {
+                            if (!pi || pi.costType != CostTypeIndex.Money || !pi.available) continue;
+                            if ((pi.transform.position - p).sqrMagnitude > r * r) continue;
+                            if (!orig.ContainsKey(pi)) orig[pi] = pi.cost;
+                            hackN[pi] = hackN.TryGetValue(pi, out var n) ? n + 1 : 1;
+                            pi.cost = Mathf.Max(0, Mathf.RoundToInt(orig[pi] * Mathf.Pow(0.9f, hackN[pi])));
+                        }
                     }
                     break;
                 case 3: // Ammo: equipment recharge + periodic skill restock
