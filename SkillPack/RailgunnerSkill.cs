@@ -395,7 +395,7 @@ namespace SkillPack
                             b.AddTimedBuff(BoostBuff, 0.6f);
                     if (ob)
                         foreach (var hc in Kit.Enemies(owner, c, R))
-                            Kit.Hit(hc, owner, ob.damage * 0.4f, Vector3.zero, DamageType.Generic, 0.2f);
+                            Kit.Hit(hc, owner, ob.damage * 0.6f, Vector3.zero, DamageType.Generic, 0.2f);
                 }
                 t += 0.05f;
                 yield return new WaitForSeconds(0.05f);
@@ -510,7 +510,7 @@ namespace SkillPack
             {
                 var hb = hit.hitHurtBox;
                 var hc = hb ? hb.healthComponent : null;
-                b.isCrit = roll && hc && hc.combinedHealthFraction <= 0.5f;
+                b.isCrit = hc && hc.combinedHealthFraction <= 0.5f;   // guaranteed crit on enemies at half health or less
                 return BulletAttack.defaultHitCallback(b, ref hit);
             };
             ba.Fire();

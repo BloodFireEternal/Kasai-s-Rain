@@ -162,7 +162,7 @@ namespace SkillPack
             while (t < 6f)
             {
                 foreach (var hc in Kit.Enemies(owner, c, radius))
-                    Kit.Hit(hc, owner, body.damage * 0.35f, Vector3.zero, DamageType.Generic, 0.2f);
+                    Kit.Hit(hc, owner, body.damage * 1.05f, Vector3.zero, DamageType.Generic, 0.2f);
                 inside.Clear();
                 foreach (var cb in new List<CharacterBody>(CharacterBody.readOnlyInstancesList))
                     if (cb && Vector3.Distance(cb.corePosition, c) <= radius) inside.Add(cb);
@@ -200,7 +200,7 @@ namespace SkillPack
             {
                 var ray = GetAimRay();
                 var rot = Util.QuaternionSafeLookRotation(ray.direction + Vector3.up * 0.35f);
-                ProjectileManager.instance.FireProjectile(VoidKit.BoilProjectile, ray.origin, rot, gameObject, damageStat * 3f, 400f, RollCrit(),
+                ProjectileManager.instance.FireProjectile(VoidKit.BoilProjectile, ray.origin, rot, gameObject, damageStat * 9f, 400f, RollCrit(),
                     DamageColorIndex.Void, null, 38f);
             }
         }
