@@ -69,6 +69,13 @@ namespace SkillPack
 
             MiniMaster = PrefabAPI.InstantiateClone(masterPrefab, "SwarmMiniMaster", true);
             MiniMaster.GetComponent<CharacterMaster>().bodyPrefab = MiniBody;
+            try
+            {
+                // steadier head and laser: the AI turns its aim slowly and smoothly instead of snapping around
+                foreach (var ai in MiniMaster.GetComponents<RoR2.CharacterAI.BaseAI>())
+                { ai.aimVectorDampTime = Mathf.Max(ai.aimVectorDampTime, 0.25f); ai.aimVectorMaxSpeed = Mathf.Min(ai.aimVectorMaxSpeed, 120f); }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Swarm aim damping: " + e.Message); }
             ContentAddition.AddMaster(MiniMaster);
         }
     }
@@ -129,6 +136,9 @@ namespace SkillPack
                 var ml = GetComponent<ModelLocator>();
                 var anim = ml && ml.modelTransform ? ml.modelTransform.GetComponent<Animator>() : null;
                 if (anim) anim.speed = SwarmSkill.AnimSpeed;
+                if (ml && ml.modelTransform)
+                    foreach (var aa in ml.modelTransform.GetComponentsInChildren<AimAnimator>(true))
+                    { aa.smoothTime = Mathf.Max(aa.smoothTime, 0.3f); aa.raisedApproachSpeed = Mathf.Min(aa.raisedApproachSpeed, 120f); aa.loweredApproachSpeed = Mathf.Min(aa.loweredApproachSpeed, 120f); }
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("Swarm mini setup failed: " + e.Message); }
         }

@@ -527,7 +527,7 @@ namespace SkillPack
         }
         public override void OnExit()
         {
-            if (left) Destroy(left.gameObject); if (right) Destroy(right.gameObject);
+            if (left) left.Stop(); if (right) right.Stop();
             base.OnExit();
         }
         public override void FixedUpdate()
@@ -551,6 +551,8 @@ namespace SkillPack
     public class SoundWavePulser : MonoBehaviour
     {
         public Transform anchor; public Vector3 Dir = Vector3.forward;
+        bool stopping; float master, stopT;
+        public void Stop() { stopping = true; }
         class Ring { public LineRenderer lr; public float age; }
         readonly List<Ring> rings = new List<Ring>();
         float timer; Material mat;
@@ -568,8 +570,11 @@ namespace SkillPack
         void Update()
         {
             if (!anchor) { Destroy(gameObject); return; }
+            // smooth fade in when it starts, fade out (no shrinking) when it stops
+            if (stopping) { stopT += Time.deltaTime; master = Mathf.Clamp01(1f - stopT / 0.35f); if (stopT > 0.4f && rings.Count == 0 || stopT > 1f) { Destroy(gameObject); return; } }
+            else master = Mathf.Min(1f, master + Time.deltaTime / 0.25f);
             timer -= Time.deltaTime;
-            if (timer <= 0f)
+            if (!stopping && timer <= 0f)
             {
                 timer = 0.18f;
                 var g = new GameObject("Ring"); g.transform.SetParent(transform, false);
@@ -594,7 +599,7 @@ namespace SkillPack
                     float a = j * Mathf.PI * 2f / 20f;
                     r.lr.SetPosition(j, c + (u * Mathf.Cos(a) + v * Mathf.Sin(a)) * rad);
                 }
-                float al = (1f - k) * 0.7f;
+                float al = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(k / 0.2f)) * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((1f - k) / 0.6f)) * 0.7f * master;
                 r.lr.startColor = r.lr.endColor = new Color(0.6f, 1f, 0.75f, al);
                 r.lr.widthMultiplier = 0.08f + 0.1f * k;
             }
