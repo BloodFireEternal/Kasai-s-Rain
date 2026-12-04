@@ -19,7 +19,7 @@ namespace SkillPack
         public static void Register()
         {
             var def = Kit.Reg("RoR2/Base/Engi/EngiBody.prefab", "special", "EngiSilo", "Silo",
-                "Place a <style=cIsUtility>silo</style> that <style=cIsUtility>inherits all your items</style>. It cannot move and fires <style=cIsDamage>homing rockets</style> for <style=cIsDamage>200% damage</style> at enemies within 45m. Can place up to 2.",
+                "Place a <style=cIsUtility>silo</style> in your skin colours that <style=cIsUtility>inherits all your items</style>. It cannot move and fires <style=cIsDamage>homing rockets</style> for <style=cIsDamage>200% damage</style> at enemies within 45m. Can place up to 2.",
                 typeof(SiloState), 24f, "RoR2/Base/Engi/EngiBodyPlaceWalkerTurret.asset", "Weapon", false, true);
             Kit.Try("Silo icon", () =>
             {
@@ -30,8 +30,47 @@ namespace SkillPack
             SkillOps.Add("silo", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Run(o, a, b)));
         }
 
-        static GameObject Build(Vector3 pos, Vector3 fwd)
+        // The average colour of the Engineer's current skin (read from her body texture), so the silo matches it.
+        static bool SkinColor(CharacterBody body, out Color avg)
         {
+            avg = Color.white;
+            try
+            {
+                var model = body && body.modelLocator ? body.modelLocator.modelTransform : null;
+                var cm = model ? model.GetComponent<CharacterModel>() : null;
+                Texture tex = null; Color tint = Color.white;
+                if (cm && cm.baseRendererInfos != null)
+                    foreach (var ri in cm.baseRendererInfos)
+                    {
+                        var m = ri.defaultMaterial;
+                        if (m && m.mainTexture) { tex = m.mainTexture; if (m.HasProperty("_Color")) tint = m.GetColor("_Color"); break; }
+                    }
+                if (!tex) return false;
+                var rt = RenderTexture.GetTemporary(8, 8, 0, RenderTextureFormat.ARGB32);
+                Graphics.Blit(tex, rt);
+                var prev = RenderTexture.active; RenderTexture.active = rt;
+                var t2 = new Texture2D(8, 8, TextureFormat.RGBA32, false);
+                t2.ReadPixels(new Rect(0, 0, 8, 8), 0, 0); t2.Apply();
+                RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt);
+                float r = 0, g = 0, b = 0; var px = t2.GetPixels();
+                foreach (var p in px) { r += p.r; g += p.g; b += p.b; }
+                avg = new Color(r / px.Length * tint.r, g / px.Length * tint.g, b / px.Length * tint.b, 1f);
+                Object.Destroy(t2);
+                return true;
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Silo skin colour: " + e.Message); return false; }
+        }
+
+        static GameObject Build(Vector3 pos, Vector3 fwd, CharacterBody owner)
+        {
+            System.Func<Color, Color> ramp = PurpleGreen;
+            if (SkinColor(owner, out var skin))
+            {
+                Plugin.Log.LogInfo("Silo skin colour " + skin);
+                var dark = skin * 0.3f; dark.a = 1f;
+                var lite = Color.Lerp(skin, Color.white, 0.35f); lite.a = 1f;
+                ramp = c => IconKit.Gradient3(c, dark, skin, lite);
+            }
             GameObject go = null;
             try
             {
@@ -44,7 +83,7 @@ namespace SkillPack
                     foreach (var l in go.GetComponentsInChildren<Light>(true)) Object.Destroy(l);
                     go.transform.localScale = Vector3.one * Scale;
                     go.transform.position = pos + Vector3.up * 0.55f;
-                    XiColor.RecolorObject(go, PurpleGreen);
+                    XiColor.RecolorObject(go, ramp);
                 }
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("Silo model: " + e.Message); }
@@ -60,7 +99,7 @@ namespace SkillPack
             if (!byOwner.TryGetValue(owner, out var list)) byOwner[owner] = list = new List<GameObject>();
             list.RemoveAll(x => !x);
             while (list.Count >= Max) { var old = list[0]; list.RemoveAt(0); if (old) Object.Destroy(old); }
-            var silo = Build(point, fwd);
+            var silo = Build(point, fwd, body);
             list.Add(silo);
             var rocket = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiHarpoon.prefab");
             float t = 0f, next = 1f;
