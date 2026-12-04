@@ -43,7 +43,8 @@ namespace SkillPack
             var loc = body.GetComponent<SkillLocator>();
             Plugin.AddVariant(body, loc.primary, Def);
             Kit.Defs["EngiStickyGrenades"] = Def;
-            Kit.Try("Sticky icon", () => { if (Def.icon) Def.icon = IconKit.Map(Def.icon, c => IconKit.Hue(c, 0.3f, 1.2f)); });
+            // the regular grenade icon, unchanged (Def is a clone of the stock def and already carries it)
+            Kit.Try("Sticky icon", () => { var ic = Plugin.IconOf("RoR2/Base/Engi/EngiBodyFireGrenade.asset"); if (ic) Def.icon = ic; });
 
             // The stock firing state reads one shared projectile field; point it at the sticky one only for this skill.
             var fire = typeof(EntityStates.Engi.EngiWeapon.FireGrenades).GetMethod("FireGrenade", F);
@@ -97,7 +98,16 @@ namespace SkillPack
             if (st) st.stickEvent.AddListener(OnStuck);
         }
 
-        void OnStuck() { if (!stuck) { stuck = true; stuckAt = Time.time; } }
+        void OnStuck()
+        {
+            if (stuck) return;
+            stuck = true; stuckAt = Time.time;
+            // settle quietly: no more physics, spinning or travelling, so it rides whatever it hit without wobbling
+            var rb = GetComponent<Rigidbody>();
+            if (rb) { rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero; rb.useGravity = false; rb.interpolation = RigidbodyInterpolation.None; }
+            foreach (var sp in GetComponents<ProjectileSimple>()) sp.enabled = false;
+            foreach (var c in GetComponentsInChildren<Collider>()) if (!c.isTrigger) c.enabled = false;
+        }
 
         List<HealthComponent> EnemiesIn()
         {
