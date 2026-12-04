@@ -42,6 +42,42 @@ namespace SkillPack
             return m;
         }
 
+        // The same slice, cut straight out of the bubble shield's own sphere mesh so the texture/UVs match the real bubble.
+        public static Mesh CapFromSphere(Mesh sph)
+        {
+            try
+            {
+                if (!sph || !sph.isReadable) return null;
+                var v = sph.vertices; var uv = sph.uv; var tr = sph.triangles;
+                Vector3 c = sph.bounds.center;
+                bool In(Vector3 p)
+                {
+                    var d = (p - c).normalized;
+                    float yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, pit = Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f)) * Mathf.Rad2Deg;
+                    return d.z > 0f && Mathf.Abs(yaw) <= YawHalf && Mathf.Abs(pit) <= PitchHalf;
+                }
+                var map = new System.Collections.Generic.Dictionary<int, int>();
+                var nv = new System.Collections.Generic.List<Vector3>(); var nuv = new System.Collections.Generic.List<Vector2>(); var nt = new System.Collections.Generic.List<int>();
+                int Get(int i)
+                {
+                    if (!map.TryGetValue(i, out var k)) { k = nv.Count; map[i] = k; nv.Add((v[i] - c).normalized); nuv.Add(uv != null && uv.Length > i ? uv[i] : Vector2.zero); }
+                    return k;
+                }
+                for (int i = 0; i + 2 < tr.Length; i += 3)
+                {
+                    if (!(In(v[tr[i]]) && In(v[tr[i + 1]]) && In(v[tr[i + 2]]))) continue;
+                    int a = Get(tr[i]), b = Get(tr[i + 1]), d = Get(tr[i + 2]);
+                    nt.AddRange(new[] { a, b, d, a, d, b });   // both sides
+                }
+                if (nt.Count < 30) return null;
+                var m = new Mesh { name = "PhotonCapBubble" };
+                m.SetVertices(nv); m.SetUVs(0, nuv); m.SetTriangles(nt, 0);
+                m.RecalculateNormals(); m.RecalculateBounds();
+                return m;
+            }
+            catch { return null; }
+        }
+
         public static GameObject Emitter;
 
         public static void Register()
@@ -127,13 +163,14 @@ namespace SkillPack
                     {
                         var mr = mf.GetComponent<MeshRenderer>(); if (!mf.sharedMesh || !mr) continue;
                         float rr = mf.sharedMesh.bounds.extents.x * Mathf.Abs(mf.transform.lossyScale.x);
-                        if (rr > br) { br = rr; mats = mr.sharedMaterials; }
+                        if (rr > br) { br = rr; mats = mr.sharedMaterials; bigMesh = mf.sharedMesh; }
                     }
                 }
                 rect = new GameObject("PhotonRect");
                 rect.transform.SetParent(root.transform, false);
                 rect.transform.localPosition = new Vector3(0f, Height * 0.5f, 0f);
-                rect.AddComponent<MeshFilter>().sharedMesh = CapMesh();
+                rect.AddComponent<MeshFilter>().sharedMesh = CapFromSphere(bigMesh) ?? CapMesh();
+                Plugin.Log.LogInfo("Photon barrier mesh: " + (bigMesh ? bigMesh.name + " readable=" + bigMesh.isReadable : "none"));
                 var rend = rect.AddComponent<MeshRenderer>();
                 rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 if (mats != null && mats.Length > 0)
