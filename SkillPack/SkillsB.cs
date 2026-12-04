@@ -492,7 +492,7 @@ namespace SkillPack
         public static void Register()
         {
             Kit.Reg("RoR2/Base/Engi/EngiBody.prefab", "primary", "EngiSoundWave", "Sound Wave Projector",
-                "Fire sound waves from both shoulder cannons, hitting enemies in a cone in front of each <style=cIsDamage>twice for 110% damage</style> and <style=cIsUtility>pushing them away</style>. Bosses cannot be pushed.",
+                "Fire sound waves from both shoulder cannons, hitting enemies in a long cone in front of each <style=cIsDamage>4 times for 35% damage</style>, <style=cIsUtility>heavily slowing</style> them and giving them a light push. Bosses cannot be pushed.",
                 typeof(SoundWaveState), 0.5f, "RoR2/Base/Engi/EngiBodyFireGrenade.asset", "Weapon", true, false);
             SkillOps.Add("soundwave", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Wave(o, a, b)));
         }
@@ -501,15 +501,16 @@ namespace SkillPack
         {
             var body = owner ? owner.GetComponent<CharacterBody>() : null;
             if (!body) yield break;
-            for (int hitNo = 0; hitNo < 2; hitNo++)
+            for (int hitNo = 0; hitNo < 4; hitNo++)
             {
-                foreach (var hc in Kit.Enemies(owner, origin + dir * 8f, 12f))
+                foreach (var hc in Kit.Enemies(owner, origin + dir * 12f, 17f))
                 {
                     var v = hc.body.corePosition - origin;
-                    if (v.magnitude > 16f || Vector3.Angle(dir, v) > 40f) continue;
-                    Kit.Hit(hc, owner, body.damage * 1.1f, Kit.IsBoss(hc.body) ? Vector3.zero : dir * 1100f, DamageType.Generic, 0.5f);
+                    if (v.magnitude > 24f || Vector3.Angle(dir, v) > 40f) continue;
+                    Kit.Hit(hc, owner, body.damage * 0.35f, Kit.IsBoss(hc.body) ? Vector3.zero : dir * 350f, DamageType.Generic, 0.3f);
+                    hc.body.AddTimedBuff(RoR2Content.Buffs.Slow80, 1.2f);
                 }
-                yield return new WaitForSeconds(0.15f);
+                yield return new WaitForSeconds(0.1f);
             }
         }
     }
@@ -556,7 +557,7 @@ namespace SkillPack
         class Ring { public LineRenderer lr; public float age; }
         readonly List<Ring> rings = new List<Ring>();
         float timer; Material mat;
-        const float Life = 0.55f, Reach = 14f, Spread = 0.7f;   // tan(~35 degrees)
+        const float Life = 0.7f, Reach = 22f, Spread = 0.7f;   // tan(~35 degrees)
 
         public static SoundWavePulser Make(Transform anchor)
         {
