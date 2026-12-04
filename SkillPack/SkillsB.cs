@@ -28,8 +28,9 @@ namespace SkillPack
                 "<style=cIsUtility>Hold to charge</style> a needle every 0.33s while harmless thorns grow around you. Release to <style=cIsDamage>erupt every needle</style> from the thorns for <style=cIsDamage>140% damage</style> each.",
                 typeof(AerialIvyState), 3f, "RoR2/Base/Treebot/TreebotBodyPlantSonicBoom.asset");
 
-            SkillOps.Add("groundwork", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Groundwork(o, a)));
-            SkillOps.Add("ivy", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Ivy(o, a, b)));
+            SkillOps.Add("groundwork", (o, a, b, f1, f2, t) => { Plugin.Log.LogInfo("REX Groundwork op at " + a); Plugin.Instance.StartCoroutine(Groundwork(o, a)); });
+            SkillOps.Add("ivy", (o, a, b, f1, f2, t) => { Plugin.Log.LogInfo("REX Ivy op at " + a); Plugin.Instance.StartCoroutine(Ivy(o, a, b)); });
+            Plugin.Log.LogInfo("REX skills registered");
         }
 
         public static GameObject RootsPrefab() => Plugin.Load<GameObject>(Roots);
@@ -114,6 +115,7 @@ namespace SkillPack
         public override void OnEnter()
         {
             base.OnEnter();
+            Plugin.Log.LogInfo("REX Groundwork state entered (authority " + isAuthority + ", grounded " + (characterMotor && characterMotor.isGrounded) + ")");
             if (isAuthority)
             {
                 if (characterMotor && characterMotor.isGrounded) Op("groundwork", characterBody.footPosition, Vector3.zero);
@@ -130,6 +132,7 @@ namespace SkillPack
         {
             base.OnEnter();
             StartAimMode(0.5f, false);
+            Plugin.Log.LogInfo("REX Invasive Ivy state entered (authority " + isAuthority + ", grounded " + (characterMotor && characterMotor.isGrounded) + ")");
             if (isAuthority)
             {
                 if (characterMotor && characterMotor.isGrounded) Op("ivy", characterBody.footPosition, GetAimRay().direction);
@@ -147,6 +150,7 @@ namespace SkillPack
         public override void OnEnter()
         {
             base.OnEnter();
+            Plugin.Log.LogInfo("REX Aerial Ivy state entered");
             float cs = activatorSkillSlot ? activatorSkillSlot.cooldownScale : 1f;
             interval = Mathf.Max(0.08f, 0.33f * cs);
         }
