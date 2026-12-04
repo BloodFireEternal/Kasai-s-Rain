@@ -10,7 +10,7 @@ namespace SkillPack
     // Engineer special "Silo": a stationary purple-and-green missile rack that periodically fires Engineer harpoon rockets at enemies in range.
     public static class EngiSiloKit
     {
-        const float Range = 45f, Interval = 1.3f, Life = 30f, Scale = 2.2f;
+        const float Range = 45f, Interval = 1.3f, Life = 30f, Scale = 0.8f;
         const int Max = 2;
         static readonly Dictionary<GameObject, List<GameObject>> byOwner = new Dictionary<GameObject, List<GameObject>>();
 
@@ -43,7 +43,7 @@ namespace SkillPack
                         if (!(c is Transform) && !(c is Renderer) && !(c is MeshFilter) && !(c is ParticleSystem) && !(c is Light)) { try { Object.Destroy(c); } catch { } }
                     foreach (var l in go.GetComponentsInChildren<Light>(true)) Object.Destroy(l);
                     go.transform.localScale = Vector3.one * Scale;
-                    go.transform.position = pos + Vector3.up * 1.2f;
+                    go.transform.position = pos + Vector3.up * 0.55f;
                     XiColor.RecolorObject(go, PurpleGreen);
                 }
             }
@@ -68,7 +68,7 @@ namespace SkillPack
             {
                 if (t >= next)
                 {
-                    Vector3 muzzle = silo.transform.position + Vector3.up * 2.2f;
+                    Vector3 muzzle = silo.transform.position + Vector3.up * 1.1f;
                     HealthComponent best = null; float bd = Range;
                     foreach (var hc in Kit.Enemies(owner, muzzle, Range))
                     {
