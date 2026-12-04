@@ -37,7 +37,7 @@ namespace SkillPack
                 var m = ps.main; m.startColor = c;
                 var col = ps.colorOverLifetime; col.enabled = false;
             }
-            foreach (var l in go.GetComponentsInChildren<Light>(true)) l.color = c;
+            foreach (var l in go.GetComponentsInChildren<Light>(true)) Object.Destroy(l);   // no intense light from the charging
             foreach (var tr in go.GetComponentsInChildren<TrailRenderer>(true)) { tr.startColor = c; tr.endColor = new Color(c.r, c.g, c.b, 0f); }
         }
 

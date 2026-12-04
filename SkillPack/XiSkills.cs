@@ -46,7 +46,7 @@ namespace SkillPack
         public const float BeamBarrierPerSecond = 0.10f;             // extending the beam spends barrier worth 10% of max health per second
 
         public const float BoltDamage = 2.2f, BoltInterval = 0.35f, BoltSpeed = 120f;
-        public const float BeamTick = 0.05f, ChainRange = 14f, ChainMax = 5, BeamBaseTime = 4f, BeamRange = 45f, BeamCooldown = 10f;
+        public const float BeamTick = 0.05f, ChainRange = 20f, ChainMax = 5, BeamBaseTime = 4f, BeamRange = 45f, BeamCooldown = 10f;
 
         // Half the Artificer's Flamethrower damage per second, read from the game's own configuration.
         public static float BeamDps
@@ -229,7 +229,8 @@ namespace SkillPack
         Vector3 beamEnd;
         bool loopStarted, beamOn;
         Material lineMat;
-        const float EntryTime = 0.4f, BeamWidth = 0.32f;
+        const float EntryTime = 0.95f, BeamWidth = 0.32f;   // a real charge-up before the beam starts
+        bool chargeFx2;
 
         public override void OnEnter()
         {
@@ -249,7 +250,7 @@ namespace SkillPack
                         var m0 = ps.main; m0.scalingMode = ParticleSystemScalingMode.Hierarchy;
                         m0.startSizeMultiplier *= 0.5f; m0.startSpeedMultiplier *= 0.5f;
                     }
-                    foreach (var l in chargeGlow.GetComponentsInChildren<Light>(true)) l.range *= 0.1f;
+                    foreach (var l in chargeGlow.GetComponentsInChildren<Light>(true)) Object.Destroy(l);   // no lighting from the beam
                     foreach (var tr in chargeGlow.GetComponentsInChildren<TrailRenderer>(true)) tr.widthMultiplier *= 0.1f;
                     foreach (var lr in chargeGlow.GetComponentsInChildren<LineRenderer>(true)) lr.widthMultiplier *= 0.1f;
                 }
@@ -277,6 +278,10 @@ namespace SkillPack
             // Hold first: the charge pose plays, nothing is drawn and nothing is hit until the entry time is over.
             if (fixedAge < EntryTime)
             {
+                // charge-up: hand magic gathers and grows until the beam fires
+                if (!chargeFx2 || (fixedAge > EntryTime * 0.5f && chargeFx2 && Mathf.Abs(fixedAge - EntryTime * 0.5f) < Time.fixedDeltaTime))
+                { chargeFx2 = true; XiCastFx.Hands(FindModelChild("MuzzleLeft"), FindModelChild("MuzzleRight"), Mathf.Lerp(0.8f, 1.6f, fixedAge / EntryTime)); }
+                if (chargeGlow) chargeGlow.transform.localScale = Vector3.one * Mathf.Lerp(0.01f, 0.03f, fixedAge / EntryTime);
                 if (isAuthority && !inputBank.skill4.down) outer.SetNextStateToMain();
                 return;
             }

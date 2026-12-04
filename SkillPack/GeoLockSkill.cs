@@ -139,20 +139,23 @@ namespace SkillPack
             }
             // The Alloy Worship Unit's ground knock-up burst, in dark Xi yellow, fitted to the zone.
             var fx = LaunchFx ?? Plugin.Load<GameObject>("RoR2/Base/RoboBallBoss/RoboBallBossDelayKnockupEffect.prefab");
-            // The effect does not scale to a wide area well, so cover the zone: one burst in the middle and a ring of them around it.
+            // One flat copy of the burst stretched across the zone (ground plane only), matching the zone's radius.
             try
             {
                 if (fx)
                 {
-                    float es = 1.5f;   // the burst itself no longer scales with the zone
-                    EffectManager.SpawnEffect(fx, new EffectData { origin = point, scale = es }, true);
-                    for (int i = 0; i < 6; i++)
-                    {
-                        float ang = i * Mathf.PI * 2f / 6f;
-                        var p = point + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * radius * 0.65f;
-                        if (Physics.Raycast(p + Vector3.up * 8f, Vector3.down, out var gh, 24f, LayerIndex.world.mask, QueryTriggerInteraction.Ignore)) p = gh.point;
-                        EffectManager.SpawnEffect(fx, new EffectData { origin = p, scale = es }, true);
-                    }
+                    Vector3 p0 = point;
+                    if (Physics.Raycast(point + Vector3.up * 4f, Vector3.down, out var g0, 20f, LayerIndex.world.mask, QueryTriggerInteraction.Ignore)) p0 = g0.point;
+                    var inst = Object.Instantiate(fx, p0 + Vector3.up * 0.1f, Quaternion.identity);
+                    foreach (var c0 in inst.GetComponentsInChildren<Component>(true)) if (c0 is EffectComponent || c0 is VFXAttributes || c0 is DestroyOnTimer) Object.Destroy(c0);
+                    // measure the effect's natural radius, then stretch x/z to the zone radius and keep it flat
+                    float ext = 0f; bool any = false; Bounds bb = default;
+                    foreach (var rd in inst.GetComponentsInChildren<Renderer>(true)) { if (!any) { bb = rd.bounds; any = true; } else bb.Encapsulate(rd.bounds); }
+                    if (any) ext = Mathf.Max(bb.extents.x, bb.extents.z);
+                    float s = ext > 0.05f ? radius / ext : radius / 4f;
+                    inst.transform.localScale = new Vector3(s, 1f, s);
+                    foreach (var ps in inst.GetComponentsInChildren<ParticleSystem>(true)) { var m0 = ps.main; m0.scalingMode = ParticleSystemScalingMode.Hierarchy; ps.Play(); }
+                    Object.Destroy(inst, 4f);
                 }
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("Geo-Lock launch fx: " + e.Message); }

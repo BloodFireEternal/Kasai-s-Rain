@@ -152,6 +152,22 @@ namespace SkillPack
         void Start()
         {
             var body = GetComponent<CharacterBody>();
+            // The stock Barrier buff effect, 50% bigger, in Xi orange.
+            try
+            {
+                var be = Plugin.Load<GameObject>("RoR2/Base/Common/VFX/BarrierEffect.prefab");
+                if (be)
+                {
+                    sphere = Object.Instantiate(be, body ? body.corePosition : transform.position, Quaternion.identity, transform);
+                    foreach (var c0 in sphere.GetComponentsInChildren<Component>(true)) if (c0 is EffectComponent || c0 is VFXAttributes || c0 is DestroyOnTimer) Object.Destroy(c0);
+                    sphere.transform.localScale = Vector3.one * 1.5f;
+                    XiCastFx.Yellow(sphere);
+                    foreach (var ps in sphere.GetComponentsInChildren<ParticleSystem>(true)) { var m0 = ps.main; m0.loop = true; m0.scalingMode = ParticleSystemScalingMode.Hierarchy; ps.Play(); }
+                    Plugin.Log.LogInfo("Xi barrier uses the stock BarrierEffect");
+                    return;
+                }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Xi barrier effect: " + e.Message); }
             var src = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiBubbleShield.prefab");
             Mesh mesh = null; Material[] mats = null; float meshR = 0f;
             if (src)
