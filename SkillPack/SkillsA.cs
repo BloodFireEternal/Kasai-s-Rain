@@ -513,13 +513,14 @@ namespace SkillPack
                 Vector3 seg = end - pos;
                 float len = seg.magnitude;
                 Vector3 d2 = len > 0.1f ? seg / len : dir;
-                Kit.Fx("RoR2/Base/Merc/MercAssaulterEffect.prefab", pos, 1f, Util.QuaternionSafeLookRotation(d2));
-                // A visible phantom flying the hop (local visual): the Evis blade ghost glides from one enemy to the next.
-                var gp = Plugin.Load<GameObject>("RoR2/Base/Merc/EvisProjectileGhost.prefab");
+                // The dash itself: Blinding Assault's own dash effect streaks from one enemy to the next (local visual).
+                var gp = Plugin.Load<GameObject>("RoR2/Base/Merc/MercAssaulterEffect.prefab");
+                if (!gp) gp = Plugin.Load<GameObject>("RoR2/Base/Merc/EvisProjectileGhost.prefab");
                 if (gp)
                 {
                     var ph = Object.Instantiate(gp, pos, Util.QuaternionSafeLookRotation(d2));
-                    foreach (var c in ph.GetComponentsInChildren<MonoBehaviour>(true)) if (c is VFXAttributes || c is ProjectileGhostController) Object.Destroy(c);
+                    foreach (var c in ph.GetComponentsInChildren<MonoBehaviour>(true)) if (c is VFXAttributes || c is ProjectileGhostController || c is EffectComponent || c is DestroyOnTimer) Object.Destroy(c);
+                    foreach (var psr in ph.GetComponentsInChildren<ParticleSystem>(true)) { var mn = psr.main; mn.loop = true; psr.Play(); }
                     ph.AddComponent<PhantomGlide>().Go(pos, end, 0.14f);
                 }
                 var hit = new HashSet<HealthComponent>();
