@@ -581,6 +581,7 @@ namespace SkillPack
                 var tb = t ? t.GetComponent<CharacterBody>() : null;
                 if (!tb) return;
                 Vector3 v = a.normalized * f1;
+                var soh = tb.GetComponent<SetStateOnHurt>(); if (soh && soh.canBeStunned) soh.SetStun(0.25f);   // the AI stops fighting the pull, like a gauntlet grab
                 if (f1 <= 0.01f)
                 {
                     // arrived: stop dead like the gauntlet does, keep gravity
@@ -754,7 +755,7 @@ namespace SkillPack
                 if (l.pullsTarget)
                 {
                     // like the gauntlet: reel the target in at a steady speed, and let it settle in front of her instead of overshooting
-                    if (tick >= 0.05f && l.target)
+                    if (l.target)
                     {
                         float dist = toLoader.magnitude;
                         float spd = dist < 4f ? 0f : Mathf.Min(55f, 12f + dist * 1.5f);
