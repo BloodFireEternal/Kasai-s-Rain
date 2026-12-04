@@ -1,0 +1,108 @@
+using EntityStates;
+using RoR2;
+using RoR2.Projectile;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace SkillPack
+{
+    // Engineer special "Silo": a stationary purple-and-green missile rack that periodically fires Engineer harpoon rockets at enemies in range.
+    public static class EngiSiloKit
+    {
+        const float Range = 45f, Interval = 1.3f, Life = 30f, Scale = 2.2f;
+        const int Max = 2;
+        static readonly Dictionary<GameObject, List<GameObject>> byOwner = new Dictionary<GameObject, List<GameObject>>();
+
+        static Color PurpleGreen(Color c) => IconKit.Gradient3(c, new Color(0.12f, 0.03f, 0.2f), new Color(0.6f, 0.25f, 0.95f), new Color(0.45f, 1f, 0.35f));
+
+        public static void Register()
+        {
+            var def = Kit.Reg("RoR2/Base/Engi/EngiBody.prefab", "special", "EngiSilo", "Silo",
+                "Place a <style=cIsUtility>stationary silo</style> for 30s. It cannot move and does nothing but <style=cIsDamage>fire homing rockets</style> for <style=cIsDamage>200% damage</style> at enemies within 45m. Up to 2 silos at once.",
+                typeof(SiloState), 24f, "RoR2/Base/Engi/EngiBodyPlaceWalkerTurret.asset", "Weapon", false, true);
+            Kit.Try("Silo icon", () => { if (def != null && def.icon) def.icon = IconKit.Map(def.icon, PurpleGreen); });
+            SkillOps.Add("silo", (o, a, b, f1, f2, t) => Plugin.Instance.StartCoroutine(Run(o, a, b)));
+        }
+
+        static GameObject Build(Vector3 pos, Vector3 fwd)
+        {
+            GameObject go = null;
+            try
+            {
+                var src = Plugin.Load<GameObject>("RoR2/Base/CommandMissile/PickupMissileRack.prefab") ?? Plugin.Load<GameObject>("RoR2/Base/CommandMissile/DisplayMissileRack.prefab");
+                if (src)
+                {
+                    go = Object.Instantiate(src, pos, Quaternion.LookRotation(fwd));
+                    foreach (var c in go.GetComponentsInChildren<Component>(true))
+                        if (!(c is Transform) && !(c is Renderer) && !(c is MeshFilter) && !(c is ParticleSystem) && !(c is Light)) { try { Object.Destroy(c); } catch { } }
+                    foreach (var l in go.GetComponentsInChildren<Light>(true)) Object.Destroy(l);
+                    go.transform.localScale = Vector3.one * Scale;
+                    go.transform.position = pos + Vector3.up * 1.2f;
+                    XiColor.RecolorObject(go, PurpleGreen);
+                }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("Silo model: " + e.Message); }
+            if (!go) { go = GameObject.CreatePrimitive(PrimitiveType.Cylinder); go.transform.position = pos + Vector3.up * 1.5f; go.transform.localScale = new Vector3(1.2f, 1.5f, 1.2f); }
+            return go;
+        }
+
+        static IEnumerator Run(GameObject owner, Vector3 point, Vector3 fwd)
+        {
+            var body = owner ? owner.GetComponent<CharacterBody>() : null;
+            if (!body) yield break;
+            fwd.y = 0f; if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+            if (!byOwner.TryGetValue(owner, out var list)) byOwner[owner] = list = new List<GameObject>();
+            list.RemoveAll(x => !x);
+            while (list.Count >= Max) { var old = list[0]; list.RemoveAt(0); if (old) Object.Destroy(old); }
+            var silo = Build(point, fwd);
+            list.Add(silo);
+            var rocket = Plugin.Load<GameObject>("RoR2/Base/Engi/EngiHarpoon.prefab");
+            float t = 0f, next = 1f;
+            while (t < Life && silo && body)
+            {
+                if (t >= next)
+                {
+                    Vector3 muzzle = silo.transform.position + Vector3.up * 2.2f;
+                    HealthComponent best = null; float bd = Range;
+                    foreach (var hc in Kit.Enemies(owner, muzzle, Range))
+                    {
+                        float d = Vector3.Distance(muzzle, hc.body.corePosition);
+                        if (d < bd) { bd = d; best = hc; }
+                    }
+                    if (best && rocket)
+                    {
+                        next = t + Interval;
+                        Vector3 dir = (best.body.corePosition - muzzle).normalized;
+                        Vector3 up = Vector3.Slerp(Vector3.up, dir, 0.45f).normalized;   // leaves the silo upward, then homes in
+                        ProjectileManager.instance.FireProjectile(rocket, muzzle, Util.QuaternionSafeLookRotation(up), owner, body.damage * 2f, 200f, body.RollCrit(),
+                            DamageColorIndex.Default, best.body.gameObject, -1f);
+                        Kit.Fx("RoR2/Base/Common/VFX/MuzzleflashMissile.prefab", muzzle, 1.2f);
+                    }
+                    else next = t + 0.25f;
+                }
+                t += 0.05f;
+                yield return new WaitForSeconds(0.05f);
+            }
+            if (silo) { Kit.Fx("RoR2/Base/Common/VFX/OmniExplosionVFXQuick.prefab", silo.transform.position, 1.4f); Object.Destroy(silo); }
+        }
+    }
+
+    public class SiloState : KState
+    {
+        public override void OnEnter()
+        {
+            base.OnEnter();
+            TryPlay(new[] { "Gesture, Additive", "Gesture, Override" }, new[] { "PlaceTurret", "PlaceBubbleShield" }, 0.4f);
+            if (isAuthority)
+            {
+                var ray = GetAimRay();
+                Vector3 p = Physics.Raycast(ray, out var h, 30f, LayerIndex.world.mask, QueryTriggerInteraction.Ignore) ? h.point : characterBody.footPosition + ray.direction * 8f;
+                if (Physics.Raycast(p + Vector3.up * 3f, Vector3.down, out var g, 20f, LayerIndex.world.mask, QueryTriggerInteraction.Ignore)) p = g.point;
+                Op("silo", p, ray.direction);
+            }
+        }
+        public override void FixedUpdate() { base.FixedUpdate(); if (isAuthority && fixedAge >= 0.4f) outer.SetNextStateToMain(); }
+        public override InterruptPriority GetMinimumInterruptPriority() => InterruptPriority.Skill;
+    }
+}
