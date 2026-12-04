@@ -23,6 +23,7 @@ namespace SkillPack
             Kit.Try("Corrupted Fuel icon", () => { if (def != null && def.icon) def.icon = IconKit.Map(def.icon, c => IconKit.Hue(c, 0.78f, 1.2f)); });
             SkillOps.Add("corruptedfuel", (o, a, b, f1, f2, t) =>
             {
+                Plugin.Log.LogInfo("Corrupted Fuel op");
                 var bd = o ? o.GetComponent<CharacterBody>() : null;
                 if (!bd || !bd.healthComponent) return;
                 bd.AddTimedBuff(Buff, 10f);
@@ -33,6 +34,7 @@ namespace SkillPack
                     damageColorIndex = DamageColorIndex.Void, procCoefficient = 0f
                 });
                 Kit.Fx("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamImpact.prefab", bd.corePosition, 1.5f);
+                Kit.Fx("RoR2/Base/Common/VFX/OmniExplosionVFXQuick.prefab", bd.corePosition, 1.4f);
             });
         }
     }
@@ -42,6 +44,7 @@ namespace SkillPack
         public override void OnEnter()
         {
             base.OnEnter();
+            Plugin.Log.LogInfo("Corrupted Fuel state entered (authority " + isAuthority + ")");
             StartAimMode(0.5f, false);
             TryPlay(new[] { "Gesture, Override", "Gesture, Additive" }, new[] { "ChargeHandBeam", "FireHandBeam" }, 0.4f);
             if (isAuthority) Op("corruptedfuel", Vector3.zero, Vector3.zero);

@@ -297,15 +297,12 @@ namespace SkillPack
 
             try
             {
-                var tr = EvaporateSkill.TracerFx ?? Plugin.Load<GameObject>("RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamCorrupt.prefab");
-                if (tr)
-                {
-                    Vector3 s0 = beamStart;
-                    var cl = GetModelChildLocator(); var mz = cl ? cl.FindChild("MuzzleHandBeam") : null;
-                    if (mz) s0 = mz.position;
-                    EffectManager.SpawnEffect(tr, new EffectData { origin = beamEnd, start = s0, scale = Mathf.Lerp(1f, 2.5f, charge) * mult }, false);
-                    Plugin.Log.LogInfo("Evaporate tracer spawned " + s0 + " -> " + beamEnd);
-                }
+                Vector3 s0 = beamStart;
+                var cl = GetModelChildLocator(); var mz = cl ? cl.FindChild("MuzzleHandBeam") : null;
+                if (mz) s0 = mz.position;
+                float width = 0.9f * Mathf.Lerp(1f, 2.2f, charge) * mult;
+                EvaporateBeam.Spawn(s0, beamEnd, width, new Color(0.45f, 0.14f, 0.78f), 0.45f);
+                Plugin.Log.LogInfo("Evaporate beam drawn " + s0 + " -> " + beamEnd);
             }
             catch (System.Exception ex) { Plugin.Log.LogWarning("Evaporate beam: " + ex.Message); }
         }
@@ -358,7 +355,16 @@ namespace SkillPack
             var go = new GameObject("EvaporateBeam");
             var e = go.AddComponent<EvaporateBeam>();
             e.life = Mathf.Max(0.3f, life); e.w = width;
-            var src = Plugin.Load<Material>("RoR2/DLC1/MajorAndMinorConstruct/matMajorConstructBeam.mat");
+            // the Corrupted beam's own material, so it keeps the void look; recoloured purple-black below
+            Material src = null;
+            foreach (var k in new[] { "RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamCorrupt.prefab", "RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamTracer.prefab", "RoR2/DLC1/VoidSurvivor/VoidSurvivorBeamNormal.prefab" })
+            {
+                var pf = Plugin.Load<GameObject>(k);
+                if (!pf) continue;
+                foreach (var l0 in pf.GetComponentsInChildren<LineRenderer>(true)) if (l0.sharedMaterial) { src = l0.sharedMaterial; break; }
+                if (src) break;
+            }
+            if (!src) src = Plugin.Load<Material>("RoR2/DLC1/MajorAndMinorConstruct/matMajorConstructBeam.mat");
             LineRenderer Mk(string n, Color c)
             {
                 var g = new GameObject(n); g.transform.SetParent(go.transform, false);
@@ -371,7 +377,7 @@ namespace SkillPack
                 return l;
             }
             e.body = Mk("body", new Color(color.r, color.g, color.b, 0.8f));
-            e.core = Mk("core", new Color(1f, 0.95f, 1f, 1f));
+            e.core = Mk("core", new Color(0.22f, 0.05f, 0.4f, 1f));
         }
         void Update()
         {
