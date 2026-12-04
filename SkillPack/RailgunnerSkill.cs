@@ -61,7 +61,7 @@ namespace SkillPack
                 var s = Plugin.IconOf(icon);
                 if (!s) return;
                 if (scatter != null) scatter.icon = IconKit.Map(s, c => IconKit.Hue(c, 0.07f, 1.7f));
-                if (bolt != null) bolt.icon = s;   // the Smart Bolt keeps the stock look
+                if (bolt != null) bolt.icon = IconKit.Map(s, c => IconKit.Hue(c, 0.58f, 1.3f));   // the same blue as the Marksman skills
                 // cover-up: the game's own XQR Smart Rounds icon gets the red hue instead
                 var stock = Plugin.Load<RoR2.Skills.SkillDef>(icon);
                 if (stock) stock.icon = IconKit.Map(s, c => IconKit.Hue(c, 0.0f, 1.7f));
@@ -75,7 +75,7 @@ namespace SkillPack
             Kit.Try("S0 icon", () =>
             {
                 var si = Plugin.IconOf("RoR2/DLC1/Railgunner/RailgunnerBodyFireSnipeHeavy.asset");
-                if (si && s0 != null) s0.icon = IconKit.Map(si, c => IconKit.Hue(c, 0.17f, 1.5f));
+                if (si && s0 != null) s0.icon = IconKit.Map(si, c => IconKit.Hue(c, 0.07f, 1.6f));
             });
         }
     }
